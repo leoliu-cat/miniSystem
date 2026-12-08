@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { jsPDF } from 'jspdf';
+import JSZip from 'jszip';
 
 interface LabelData {
   Name: string;
@@ -26,14 +27,18 @@ export const LabelGenerator = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [imageDimensions, setImageDimensions] = useState<{ width: number; height: number } | null>(null);
   const [excelData, setExcelData] = useState<LabelData[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [generatingProgress, setGeneratingProgress] = useState(0);
+  const [generatingStatus, setGeneratingStatus] = useState('');
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   
   const [labelWidth, setLabelWidth] = useState(150);
   const [labelHeight, setLabelHeight] = useState(50);
   const [showPrefixes, setShowPrefixes] = useState(false);
   const [paperSize, setPaperSize] = useState<'A4' | 'Custom'>('A4');
+  const [cropMarkSize, setCropMarkSize] = useState<number>(12);
   
   const [nameConfig, setNameConfig] = useState<TextConfig>({ x: 80, y: 15, fontSize: 14, color: '#000000', fontFamily: 'helvetica', isBold: false, isItalic: false, isRotated180: false, isCenteredX: false });
   const [phoneConfig, setPhoneConfig] = useState<TextConfig>({ x: 120, y: 15, fontSize: 12, color: '#000000', fontFamily: 'helvetica', isBold: false, isItalic: false, isRotated180: false, isCenteredX: false });
@@ -72,7 +77,14 @@ export const LabelGenerator = () => {
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      setImageUrl(e.target?.result as string);
+      const dataUrl = e.target?.result as string;
+      const img = new Image();
+      img.onload = () => {
+        setImageDimensions({ width: img.naturalWidth, height: img.naturalHeight });
+      };
+      img.src = dataUrl;
+      setImageUrl(dataUrl);
+      setExportNotice(null);
     };
     reader.readAsDataURL(file);
   };
@@ -83,13 +95,14 @@ export const LabelGenerator = () => {
     const img = new Image();
     img.onload = () => {
       const canvas = document.createElement('canvas');
-      canvas.width = img.height;
-      canvas.height = img.width;
+      canvas.width = img.naturalHeight;
+      canvas.height = img.naturalWidth;
       const ctx = canvas.getContext('2d')!;
       ctx.translate(canvas.width / 2, canvas.height / 2);
       ctx.rotate(90 * Math.PI / 180);
-      ctx.drawImage(img, -img.width / 2, -img.height / 2);
-      setImageUrl(canvas.toDataURL());
+      ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
+      setImageDimensions({ width: canvas.width, height: canvas.height });
+      setImageUrl(canvas.toDataURL('image/png'));
     };
     img.src = imageUrl;
   };
@@ -254,103 +267,164 @@ export const LabelGenerator = () => {
     img.src = imageUrl;
   };
 
+  const triggerBlobDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
   const generatePDF = async () => {
     if (!imageUrl || excelData.length === 0) return;
 
     setIsGenerating(true);
     setGeneratingProgress(0);
+    setGeneratingStatus('準備高解析度底圖...');
+    setExportNotice(null);
 
-    // Ensure calculation uses the dynamic paper dimensions
-    const currentWidth = paperSize === 'A4' ? a4Width : customWidth;
-    const currentHeight = paperSize === 'A4' ? a4Height : customHeight;
+    try {
+      // Ensure calculation uses the dynamic paper dimensions
+      const currentWidth = paperSize === 'A4' ? a4Width : customWidth;
+      const currentHeight = paperSize === 'A4' ? a4Height : customHeight;
 
-    const doc = new jsPDF({
-      orientation: 'portrait',
-      unit: 'mm',
-      format: paperSize === 'A4' ? 'a4' : [currentWidth, currentHeight]
-    });
+      const createPdfDoc = () =>
+        new jsPDF({
+          orientation: 'portrait',
+          unit: 'mm',
+          format: paperSize === 'A4' ? 'a4' : [currentWidth, currentHeight],
+          compress: false
+        });
 
-    const drawPageCropMarks = (pdfDoc: jsPDF) => {
-      pdfDoc.setLineWidth(1.2); // 更粗一點點
-      pdfDoc.setDrawColor(50, 50, 50);
-      const markLen = 6;
-      const gapOffset = 3;
+      const drawPageCropMarks = (pdfDoc: jsPDF) => {
+        pdfDoc.setLineWidth(1.8);
+        pdfDoc.setDrawColor(0, 0, 0);
+        pdfDoc.setLineCap('square');
+        const markLen = cropMarkSize;
+        const gapOffset = 2.5;
 
-      const x_inner = gapOffset + markLen; // 9
-      const y_inner = gapOffset + markLen; // 9
-      const x_outer = gapOffset; // 3
-      const y_outer = gapOffset; // 3
+        const x_inner = gapOffset + markLen;
+        const y_inner = gapOffset + markLen;
+        const x_outer = gapOffset;
+        const y_outer = gapOffset;
 
-      // 左上 (┘)
-      pdfDoc.line(x_inner, y_inner, x_inner, y_outer);
-      pdfDoc.line(x_inner, y_inner, x_outer, y_inner);
+        // 左上 (┘)
+        pdfDoc.line(x_inner, y_inner, x_inner, y_outer);
+        pdfDoc.line(x_inner, y_inner, x_outer, y_inner);
+        
+        // 右上 (└)
+        const rx_inner = currentWidth - gapOffset - markLen;
+        const ry_inner = gapOffset + markLen;
+        const rx_outer = currentWidth - gapOffset;
+        const ry_outer = gapOffset;
+        pdfDoc.line(rx_inner, ry_inner, rx_inner, ry_outer);
+        pdfDoc.line(rx_inner, ry_inner, rx_outer, ry_inner);
+
+        // 左下 (┐)
+        const lx_inner = gapOffset + markLen;
+        const ly_inner = currentHeight - gapOffset - markLen;
+        const lx_outer = gapOffset;
+        const ly_outer = currentHeight - gapOffset;
+        pdfDoc.line(lx_inner, ly_inner, lx_inner, ly_outer);
+        pdfDoc.line(lx_inner, ly_inner, lx_outer, ly_inner);
+
+        // 右下 (┌)
+        const brx_inner = currentWidth - gapOffset - markLen;
+        const bry_inner = currentHeight - gapOffset - markLen;
+        const brx_outer = currentWidth - gapOffset;
+        const bry_outer = currentHeight - gapOffset;
+        pdfDoc.line(brx_inner, bry_inner, brx_inner, bry_outer);
+        pdfDoc.line(brx_inner, bry_inner, brx_outer, bry_inner);
+      };
+
+      const data = excelData;
+      const gap = 5; // mm
+      const layout = getGridLayout();
+      const labelsPerPage = layout.cols * layout.rows;
+
+      const totalContentHeight = layout.rows * labelHeight + (layout.rows - 1) * gap;
+      const startY = (currentHeight - totalContentHeight) / 2;
       
-      // 右上 (└)
-      const rx_inner = currentWidth - gapOffset - markLen;
-      const ry_inner = gapOffset + markLen;
-      const rx_outer = currentWidth - gapOffset;
-      const ry_outer = gapOffset;
-      pdfDoc.line(rx_inner, ry_inner, rx_inner, ry_outer);
-      pdfDoc.line(rx_inner, ry_inner, rx_outer, ry_inner);
+      const totalContentWidth = layout.cols * labelWidth + (layout.cols - 1) * gap;
+      const startX = (currentWidth - totalContentWidth) / 2;
 
-      // 左下 (┐)
-      const lx_inner = gapOffset + markLen;
-      const ly_inner = currentHeight - gapOffset - markLen;
-      const lx_outer = gapOffset;
-      const ly_outer = currentHeight - gapOffset;
-      pdfDoc.line(lx_inner, ly_inner, lx_inner, ly_outer);
-      pdfDoc.line(lx_inner, ly_inner, lx_outer, ly_inner);
+      const bgImg = new Image();
+      bgImg.src = imageUrl;
+      await new Promise((resolve, reject) => {
+        bgImg.onload = resolve;
+        bgImg.onerror = reject;
+      });
 
-      // 右下 (┌)
-      const brx_inner = currentWidth - gapOffset - markLen;
-      const bry_inner = currentHeight - gapOffset - markLen;
-      const brx_outer = currentWidth - gapOffset;
-      const bry_outer = currentHeight - gapOffset;
-      pdfDoc.line(brx_inner, bry_inner, brx_inner, bry_outer);
-      pdfDoc.line(brx_inner, bry_inner, brx_outer, bry_inner);
-    };
+      // Preserve native uploaded resolution (minimum 300 DPI for sharp printing, capped safely for browser canvas)
+      const MIN_PRINT_SCALE = 300 / 25.4; // ~11.81 px/mm (300 DPI)
+      const MAX_PRINT_SCALE = 600 / 25.4; // ~23.62 px/mm (600 DPI)
+      const MAX_CANVAS_DIM = 4096;
+      const nativeScaleX = bgImg.naturalWidth / Math.max(1, labelWidth);
+      const nativeScaleY = bgImg.naturalHeight / Math.max(1, labelHeight);
+      const desiredScale = Math.max(MIN_PRINT_SCALE, nativeScaleX, nativeScaleY);
+      const maxSafeScale = Math.min(
+        MAX_PRINT_SCALE,
+        MAX_CANVAS_DIM / Math.max(1, labelWidth),
+        MAX_CANVAS_DIM / Math.max(1, labelHeight)
+      );
+      const scale = Math.max(8, Math.min(desiredScale, maxSafeScale));
+      const canvasWidth = Math.round(labelWidth * scale);
+      const canvasHeight = Math.round(labelHeight * scale);
 
-    drawPageCropMarks(doc);
+      // Auto-split into multiple PDFs when accumulated uncompressed PNG size exceeds ~35 MB per file
+      const MAX_PDF_BYTES = 35 * 1024 * 1024;
+      const pdfParts: { name: string; blob: Blob }[] = [];
 
-    const data = excelData;
-    const gap = 5; // mm
-    const layout = getGridLayout();
-    const labelsPerPage = layout.cols * layout.rows;
+      let partIndex = 1;
+      let doc = createPdfDoc();
+      drawPageCropMarks(doc);
+      let currentPdfBytes = 0;
+      let labelsInCurrentPdf = 0;
 
-    const totalContentHeight = layout.rows * labelHeight + (layout.rows - 1) * gap;
-    const startY = (currentHeight - totalContentHeight) / 2;
-    
-    const totalContentWidth = layout.cols * labelWidth + (layout.cols - 1) * gap;
-    const startX = (currentWidth - totalContentWidth) / 2;
-
-    const bgImg = new Image();
-    bgImg.src = imageUrl;
-    await new Promise(resolve => bgImg.onload = resolve);
-
-    for (let i = 0; i < data.length; i++) {
-      const posIndex = i % labelsPerPage;
-      
-      if (posIndex === 0 && i > 0) {
-        doc.addPage();
-        drawPageCropMarks(doc);
-      }
-
-      const col = posIndex % layout.cols;
-      const row = Math.floor(posIndex / layout.cols);
-
-      const item = data[i];
-      const x = startX + col * (labelWidth + gap);
-      const y = startY + row * (labelHeight + gap);
-
+      // Reuse a single offscreen canvas to minimize memory spikes
       const canvas = document.createElement('canvas');
-      const scale = 8; // Increased for better print quality
-      canvas.width = labelWidth * scale;
-      canvas.height = labelHeight * scale;
+      canvas.width = canvasWidth;
+      canvas.height = canvasHeight;
       const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+      for (let i = 0; i < data.length; i++) {
+        const posIndex = i % labelsPerPage;
+        
+        if (posIndex === 0 && i > 0) {
+          if (currentPdfBytes >= MAX_PDF_BYTES && labelsInCurrentPdf > 0) {
+            setGeneratingStatus(`封裝第 ${partIndex} 份 PDF...`);
+            await new Promise(resolve => setTimeout(resolve, 0));
+            pdfParts.push({
+              name: `labels_part_${partIndex}.pdf`,
+              blob: doc.output('blob')
+            });
+            partIndex += 1;
+            doc = createPdfDoc();
+            drawPageCropMarks(doc);
+            currentPdfBytes = 0;
+            labelsInCurrentPdf = 0;
+          } else {
+            doc.addPage();
+            drawPageCropMarks(doc);
+          }
+        }
+
+        const col = posIndex % layout.cols;
+        const row = Math.floor(posIndex / layout.cols);
+
+        const item = data[i];
+        const x = startX + col * (labelWidth + gap);
+        const y = startY + row * (labelHeight + gap);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
 
       const drawText = (text: string, config: TextConfig, prefix: string) => {
         const content = text || '';
@@ -431,19 +505,60 @@ export const LabelGenerator = () => {
       drawText(item.Address, addressConfig, 'Address/    ');
       drawText(item.Address2, address2Config, '');
 
-      // Use PNG for lossless quality
-      const imgData = canvas.toDataURL('image/png');
-      doc.addImage(imgData, 'PNG', x, y, labelWidth, labelHeight);
-      
-      setGeneratingProgress(Math.round(((i + 1) / data.length) * 100));
-      // Yield to the browser to prevent UI freeze
-      if (i % 5 === 0) {
-        await new Promise(resolve => setTimeout(resolve, 0));
-      }
-    }
+        // Use uncompressed lossless PNG data for maximum print sharpness
+        const imgData = canvas.toDataURL('image/png');
+        doc.addImage(imgData, 'PNG', x, y, labelWidth, labelHeight, undefined, 'NONE');
 
-    doc.save('labels.pdf');
-    setIsGenerating(false);
+        // Estimate raw embedded PNG byte size (base64 length * 0.75)
+        const commaIdx = imgData.indexOf(',');
+        const base64Len = commaIdx >= 0 ? imgData.length - commaIdx - 1 : imgData.length;
+        currentPdfBytes += Math.ceil(base64Len * 0.75);
+        labelsInCurrentPdf += 1;
+        
+        const progress = Math.round(((i + 1) / data.length) * 100);
+        setGeneratingProgress(progress);
+        setGeneratingStatus(`產生中... 第 ${partIndex} 份 (${progress}%)`);
+        // Yield to the browser to prevent UI freeze
+        if (i % 3 === 0) {
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+      }
+
+      const outputDpi = Math.round(scale * 25.4);
+
+      if (pdfParts.length === 0) {
+        setGeneratingStatus('輸出 PDF 中...');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const blob = doc.output('blob');
+        triggerBlobDownload(blob, 'labels.pdf');
+        const sizeMb = (blob.size / (1024 * 1024)).toFixed(1);
+        setExportNotice(`已下載 labels.pdf（無壓縮 ${outputDpi} DPI，${sizeMb} MB）`);
+      } else {
+        setGeneratingStatus(`封裝第 ${partIndex} 份 PDF...`);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        pdfParts.push({
+          name: `labels_part_${partIndex}.pdf`,
+          blob: doc.output('blob')
+        });
+
+        setGeneratingStatus(`打包 ${pdfParts.length} 份 PDF 為 ZIP...`);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const zip = new JSZip();
+        pdfParts.forEach(part => {
+          zip.file(part.name, part.blob, { compression: 'STORE' });
+        });
+        const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+        triggerBlobDownload(zipBlob, 'labels.zip');
+        const sizeMb = (zipBlob.size / (1024 * 1024)).toFixed(1);
+        setExportNotice(`因高解析度檔案較大，已自動拆分為 ${pdfParts.length} 份 PDF 並打包為 labels.zip（無壓縮 ${outputDpi} DPI，共 ${sizeMb} MB）`);
+      }
+    } catch (error) {
+      console.error('Error generating label PDF:', error);
+      setExportNotice('產生 PDF 時發生錯誤，請確認底圖格式後再試。');
+    } finally {
+      setIsGenerating(false);
+      setGeneratingStatus('');
+    }
   };
 
   const renderConfigOptions = (title: string, config: TextConfig, setConfig: React.Dispatch<React.SetStateAction<TextConfig>>) => (
@@ -506,14 +621,19 @@ export const LabelGenerator = () => {
               
               <div className="space-y-4">
                 <div>
-                  <label className="block text-sm font-medium text-stone-600 mb-1">標籤底圖 (JPG)</label>
+                  <label className="block text-sm font-medium text-stone-600 mb-1">標籤底圖 (PNG / JPG，無壓縮輸出)</label>
                   <div className="flex gap-2">
-                    <input type="file" onChange={handleImageUpload} accept="image/jpeg, image/jpg" 
+                    <input type="file" onChange={handleImageUpload} accept="image/png, image/jpeg, image/jpg" 
                            className="block w-full text-sm text-stone-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-xs file:font-semibold file:bg-stone-200 file:text-stone-700 hover:file:bg-stone-300 transition-all"/>
                     <button onClick={rotateImage} disabled={!imageUrl} className="p-2 bg-stone-200 rounded-lg hover:bg-stone-300 transition-colors disabled:opacity-50 shrink-0" title="旋轉圖片">
                       <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
                     </button>
                   </div>
+                  {imageDimensions && (
+                    <p className="text-xs text-stone-500 mt-1">
+                      原始尺寸: {imageDimensions.width} × {imageDimensions.height} px（約 {Math.round((imageDimensions.width / Math.max(1, labelWidth)) * 25.4)} DPI，輸出至少 300 DPI 無壓縮）
+                    </p>
+                  )}
                 </div>
                 
                 <div>
@@ -569,6 +689,20 @@ export const LabelGenerator = () => {
                     <input type="number" value={labelHeight} onChange={e => setLabelHeight(Number(e.target.value))} className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none" />
                   </div>
                 </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-stone-500 uppercase mb-1">印刷 L 參考線大小 (mm)</label>
+                  <select
+                    value={cropMarkSize}
+                    onChange={e => setCropMarkSize(Number(e.target.value))}
+                    className="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none bg-white"
+                  >
+                    <option value={8}>8 mm（標準）</option>
+                    <option value={10}>10 mm（加大）</option>
+                    <option value={12}>12 mm（大・預設）</option>
+                    <option value={15}>15 mm（特大）</option>
+                  </select>
+                </div>
                 
                 <div className="flex items-center gap-2 pt-2">
                   <input type="checkbox" id="showPrefixes" checked={showPrefixes} onChange={e => setShowPrefixes(e.target.checked)} className="w-4 h-4 text-amber-600 rounded border-stone-300" />
@@ -615,13 +749,20 @@ export const LabelGenerator = () => {
             </div>
 
             {/* Action */}
-            <button 
-                onClick={generatePDF} 
-                disabled={!imageUrl || excelData.length === 0 || isGenerating}
-                className="w-full bg-stone-900 text-white py-4 rounded-xl font-bold shadow-lg hover:bg-stone-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              {isGenerating ? `產生中... ${generatingProgress}%` : '下載 PDF 標籤'}
-            </button>
+            <div className="space-y-2">
+              <button 
+                  onClick={generatePDF} 
+                  disabled={!imageUrl || excelData.length === 0 || isGenerating}
+                  className="w-full bg-stone-900 text-white py-4 rounded-xl font-bold shadow-lg hover:bg-stone-800 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                {isGenerating ? (generatingStatus || `產生中... ${generatingProgress}%`) : '下載高解析 PDF 標籤（過大自動 ZIP 分檔）'}
+              </button>
+              {exportNotice && (
+                <p className="text-xs text-stone-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-center">
+                  {exportNotice}
+                </p>
+              )}
+            </div>
 
           </div>
 

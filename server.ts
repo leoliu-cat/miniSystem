@@ -705,23 +705,24 @@ async function startServer() {
   app.post("/api/auth/send-verification-code", async (req, res) => {
     try {
       const { email } = req.body;
-      if (!email) {
+      if (!email || typeof email !== "string" || !email.trim()) {
         return res.status(400).json({ error: "Email is required" });
       }
+      const normalizedEmail = email.trim();
 
-      // Generate 6-digit code
-      const code = Math.floor(100000 + Math.random() * 900000).toString();
+      // Generate cryptographically secure 6-digit code
+      const code = crypto.randomInt(100000, 1000000).toString();
       
       // Expire in 10 minutes
       const expires_at = Date.now() + 10 * 60 * 1000;
 
-      await db.prepare("INSERT INTO email_verification_codes (email, code, expires_at) VALUES (?, ?, ?)").run(email, code, expires_at);
+      await db.prepare("INSERT INTO email_verification_codes (email, code, expires_at) VALUES (?, ?, ?)").run(normalizedEmail, code, expires_at);
 
       const subject = "您的網站驗證碼";
       const body = `您的驗證碼是：${code}\n驗證碼有效期限為 10 分鐘，請盡快輸入。`;
 
       if (process.env.RESEND_API_KEY) {
-        console.log("[EMAIL] Sending verification code via Resend API to", email);
+        console.log("[EMAIL] Sending verification code via Resend API to", normalizedEmail);
         const response = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
@@ -730,7 +731,7 @@ async function startServer() {
           },
           body: JSON.stringify({
             from: process.env.SMTP_FROM || 'onboarding@resend.dev',
-            to: [email],
+            to: [normalizedEmail],
             subject: subject,
             text: body
           })
@@ -739,7 +740,7 @@ async function startServer() {
            throw new Error(`Resend API Error: ${await response.text()}`);
         }
       } else {
-        console.log(`[EMAIL] Simulated sending verification code to ${email}: ${code}`);
+        console.log(`[EMAIL] Simulated sending verification code to ${normalizedEmail}`);
       }
 
       res.json({ success: true, message: "Verification code sent" });
@@ -752,26 +753,70 @@ async function startServer() {
   app.post("/api/auth/verify-code", async (req, res) => {
     try {
       const { email, code } = req.body;
-      if (!email || !code) {
+      if (!email || !code || typeof email !== "string" || typeof code !== "string") {
         return res.status(400).json({ error: "Email and code are required" });
       }
 
-      const record = await db.prepare("SELECT * FROM email_verification_codes WHERE email = ? ORDER BY id DESC LIMIT 1").get(email) as any;
+      const normalizedEmail = email.trim();
+      const normalizedCode = code.trim();
+      if (!normalizedEmail || !normalizedCode) {
+        return res.status(400).json({ error: "Email and code are required" });
+      }
+
+      const record = await db.prepare("SELECT * FROM email_verification_codes WHERE LOWER(email) = LOWER(?) ORDER BY id DESC LIMIT 1").get(normalizedEmail) as any;
       if (!record) {
         return res.status(400).json({ error: "未找到驗證碼記錄，請重新發送" });
       }
 
-      if (record.code !== code) {
+      const expectedBuf = Buffer.from(String(record.code), "utf8");
+      const providedBuf = Buffer.from(normalizedCode, "utf8");
+      const isCodeValid =
+        expectedBuf.length === providedBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, providedBuf);
+
+      if (!isCodeValid) {
         return res.status(400).json({ error: "驗證碼錯誤" });
       }
 
-      if (Date.now() > record.expires_at) {
+      if (Date.now() > Number(record.expires_at)) {
         return res.status(400).json({ error: "驗證碼已過期，請重新發送" });
       }
 
-      // Once verified, we can generate a temporary frontend token if needed, 
-      // but for simple verification, just return success
-      res.json({ success: true, message: "Verification successful" });
+      // Consume used verification codes so they cannot be replayed
+      await db.prepare("DELETE FROM email_verification_codes WHERE LOWER(email) = LOWER(?)").run(normalizedEmail);
+
+      // Find or create website member (mirroring /api/auth/firebase-login)
+      let user = await db.prepare("SELECT * FROM website_users WHERE LOWER(email) = LOWER(?)").get(normalizedEmail) as any;
+
+      if (!user) {
+        const memberEmail = normalizedEmail.toLowerCase();
+        const randomPassword = crypto.randomBytes(16).toString("hex");
+        const hashedPassword = await bcrypt.hash(randomPassword, 10);
+        const name = memberEmail.split("@")[0];
+
+        const result = await db.prepare(
+          "INSERT INTO website_users (email, password, name, phone, address, wedding_date) VALUES (?, ?, ?, ?, ?, ?)"
+        ).run(memberEmail, hashedPassword, name, "", "", "");
+
+        user = {
+          id: result.lastInsertRowid,
+          email: memberEmail,
+          name,
+          phone: "",
+          address: "",
+          wedding_date: ""
+        };
+      } else {
+        delete user.password;
+      }
+
+      const websiteToken = jwt.sign(
+        { id: user.id, email: user.email, isWebsiteUser: true },
+        SECRET_KEY,
+        { expiresIn: "7d" }
+      );
+
+      res.json({ success: true, message: "Verification successful", token: websiteToken, user });
     } catch (error: any) {
       console.error("Error verifying code:", error);
       res.status(500).json({ error: "Failed to verify code" });
