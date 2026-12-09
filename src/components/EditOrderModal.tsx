@@ -143,6 +143,19 @@ export function EditOrderModal({ order, onClose, onSave, templates, designers }:
                   <input type="date" name="wedding_date" value={formData.wedding_date || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
                 </div>
                 <div>
+                  <label className="block text-xs font-medium text-stone-500 mb-1">星期 (中英文)</label>
+                  <select name="wedding_day_of_week" value={formData.wedding_day_of_week || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm bg-white">
+                    <option value="">請選擇星期</option>
+                    <option value="星期日 / Sunday">星期日 / Sunday</option>
+                    <option value="星期一 / Monday">星期一 / Monday</option>
+                    <option value="星期二 / Tuesday">星期二 / Tuesday</option>
+                    <option value="星期三 / Wednesday">星期三 / Wednesday</option>
+                    <option value="星期四 / Thursday">星期四 / Thursday</option>
+                    <option value="星期五 / Friday">星期五 / Friday</option>
+                    <option value="星期六 / Saturday">星期六 / Saturday</option>
+                  </select>
+                </div>
+                <div>
                   <label className="block text-xs font-medium text-stone-500 mb-1">婚宴時間</label>
                   <input type="text" name="wedding_time" value={formData.wedding_time || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
                 </div>
@@ -173,6 +186,14 @@ export function EditOrderModal({ order, onClose, onSave, templates, designers }:
                 <div className="md:col-span-2">
                   <label className="block text-xs font-medium text-stone-500 mb-1">Email</label>
                   <input type="email" name="email" value={formData.email || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-500 mb-1">手機載具</label>
+                  <input type="text" name="mobile_carrier" value={formData.mobile_carrier || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" placeholder="/ABC1234" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-stone-500 mb-1">統編</label>
+                  <input type="text" name="tax_id" value={formData.tax_id || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" placeholder="12345678" />
                 </div>
               </div>
 
@@ -217,6 +238,27 @@ export function EditOrderModal({ order, onClose, onSave, templates, designers }:
                 <div>
                   <label className="block text-xs font-medium text-stone-500 mb-1">信封Logo</label>
                   <input type="text" name="envelope_logo" value={formData.envelope_logo || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
+                </div>
+                <div className="md:col-span-3">
+                  <label className="inline-flex items-center gap-2 text-sm text-stone-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(formData.envelope_foil_extra_side)}
+                      onChange={(e) => setFormData((prev: any) => ({ ...prev, envelope_foil_extra_side: e.target.checked ? 1 : 0 }))}
+                      className="w-4 h-4 text-rose-500 rounded border-stone-300"
+                    />
+                    加購一面燙金$6/份 (燙金未滿100份以100份計算)
+                  </label>
+                </div>
+                <div className="md:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-stone-500 mb-1">信封英文地址</label>
+                    <textarea name="envelope_address_en" value={formData.envelope_address_en || ''} onChange={handleChange} rows={2} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-stone-500 mb-1">信封中文地址</label>
+                    <textarea name="envelope_address_zh" value={formData.envelope_address_zh || ''} onChange={handleChange} rows={2} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" />
+                  </div>
                 </div>
               </div>
 

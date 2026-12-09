@@ -236,6 +236,7 @@ export type WeddingData = {
   bride_name_zh: string;
   bride_name_en: string;
   wedding_date: string;
+  wedding_day_of_week?: string;
   wedding_time?: string;
   venue_name: string;
   venue_address: string;
@@ -253,17 +254,26 @@ export type WeddingData = {
   schedule_lunch_banquet?: string;
   schedule_dinner_banquet?: string;
   schedule_seeing_off?: string;
+  schedule_custom_1_label?: string;
+  schedule_custom_1_time?: string;
+  schedule_custom_2_label?: string;
+  schedule_custom_2_time?: string;
   invitation_quantity?: string;
   envelope_sender_address?: string;
+  envelope_address_en?: string;
+  envelope_address_zh?: string;
   receiver_name?: string;
   receiver_phone?: string;
   receiver_address?: string;
   email?: string;
+  mobile_carrier?: string;
+  tax_id?: string;
   schedule_unconfirmed?: boolean;
   wax_seal_style?: string;
   wax_seal_color?: string;
   envelope_color?: string;
   envelope_foil_position?: string;
+  envelope_foil_extra_side?: boolean | number;
   envelope_logo?: string;
   designer_id?: number;
   status?: string;
@@ -789,6 +799,7 @@ export default function App() {
     bride_name_zh: "",
     bride_name_en: "",
     wedding_date: "",
+    wedding_day_of_week: "",
     venue_name: "",
     venue_address: "",
     template_id: "",
@@ -805,17 +816,26 @@ export default function App() {
     schedule_lunch_banquet: "",
     schedule_dinner_banquet: "",
     schedule_seeing_off: "",
+    schedule_custom_1_label: "",
+    schedule_custom_1_time: "",
+    schedule_custom_2_label: "",
+    schedule_custom_2_time: "",
     invitation_quantity: "",
     envelope_sender_address: "",
+    envelope_address_en: "",
+    envelope_address_zh: "",
     receiver_name: "",
     receiver_phone: "",
     receiver_address: "",
     email: "",
+    mobile_carrier: "",
+    tax_id: "",
     schedule_unconfirmed: false,
     wax_seal_style: "",
     wax_seal_color: "",
     envelope_color: "",
     envelope_foil_position: "",
+    envelope_foil_extra_side: false,
     envelope_logo: "",
   });
   const [submittedId, setSubmittedId] = useState<number | null>(null);
@@ -894,7 +914,24 @@ export default function App() {
       const res = await fetch(`/api/orders/code/${code}`);
       if (res.ok) {
         const data = await res.json();
-        setFormData(prev => ({ ...prev, ...data }));
+        const extraOptionLegacy = "加購一面燙金$6/份 (燙金未滿100份以100份計算)";
+        const isLegacyExtra = data.envelope_foil_position === extraOptionLegacy;
+        setFormData(prev => ({
+          ...prev,
+          ...data,
+          mobile_carrier: data.mobile_carrier || "",
+          tax_id: data.tax_id || "",
+          wedding_day_of_week: data.wedding_day_of_week || "",
+          schedule_custom_1_label: data.schedule_custom_1_label || "",
+          schedule_custom_1_time: data.schedule_custom_1_time || "",
+          schedule_custom_2_label: data.schedule_custom_2_label || "",
+          schedule_custom_2_time: data.schedule_custom_2_time || "",
+          envelope_address_en: data.envelope_address_en || "",
+          envelope_address_zh: data.envelope_address_zh || "",
+          envelope_foil_position: isLegacyExtra ? "" : (data.envelope_foil_position || ""),
+          envelope_foil_extra_side: Boolean(data.envelope_foil_extra_side) || isLegacyExtra,
+          schedule_unconfirmed: Boolean(data.schedule_unconfirmed),
+        }));
       } else {
         showAlert("錯誤", "找不到此訂單，請確認網址是否正確。");
       }
@@ -929,6 +966,23 @@ export default function App() {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
+    if (name === "wedding_date" && value) {
+      const parts = value.split("-").map(Number);
+      if (parts.length === 3 && !parts.some(isNaN)) {
+        const dayNames = [
+          "星期日 / Sunday",
+          "星期一 / Monday",
+          "星期二 / Tuesday",
+          "星期三 / Wednesday",
+          "星期四 / Thursday",
+          "星期五 / Friday",
+          "星期六 / Saturday",
+        ];
+        const dayIdx = new Date(parts[0], parts[1] - 1, parts[2]).getDay();
+        setFormData((prev) => ({ ...prev, wedding_date: value, wedding_day_of_week: dayNames[dayIdx] || prev.wedding_day_of_week }));
+        return;
+      }
+    }
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -939,11 +993,33 @@ export default function App() {
       return;
     }
 
+    const noFoilOption = "不需要燙金，信封正反面皆為『空白』無燙金資訊。";
+    const isNoFoil = formData.envelope_foil_position === noFoilOption;
+    const addressParts: string[] = [];
+    if (!isNoFoil && formData.envelope_address_en?.trim()) {
+      addressParts.push(`[英文地址]\n${formData.envelope_address_en.trim()}`);
+    }
+    if (!isNoFoil && formData.envelope_address_zh?.trim()) {
+      addressParts.push(`[中文地址]\n${formData.envelope_address_zh.trim()}`);
+    }
+    const syncedSenderAddress = isNoFoil
+      ? ""
+      : (addressParts.length > 0 ? addressParts.join("\n\n") : (formData.envelope_sender_address || ""));
+
+    const payload: WeddingData = {
+      ...formData,
+      envelope_foil_extra_side: isNoFoil ? false : Boolean(formData.envelope_foil_extra_side),
+      envelope_logo: isNoFoil ? "" : (formData.envelope_logo || ""),
+      envelope_address_en: isNoFoil ? "" : (formData.envelope_address_en || ""),
+      envelope_address_zh: isNoFoil ? "" : (formData.envelope_address_zh || ""),
+      envelope_sender_address: syncedSenderAddress,
+    };
+
     try {
       const res = await fetch(`/api/orders/code/${currentOrderCode}/details`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (data.success) {
@@ -1646,6 +1722,14 @@ export default function App() {
                     <label className="block text-sm font-medium text-stone-700 mb-1">Email (電子發票用)</label>
                     <input required type="email" name="email" value={formData.email} onChange={handleInputChange} className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all" placeholder="例：example@email.com" />
                   </div>
+                  <div>
+                    <label className="block text-sm font-medium text-stone-700 mb-1">手機載具 (選填)</label>
+                    <input type="text" name="mobile_carrier" value={formData.mobile_carrier || ""} onChange={handleInputChange} className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all" placeholder="例：/ABC1234" />
+                  </div>
+                  <div>
+                    <label className="block text-sm font-medium text-stone-700 mb-1">統編 (選填)</label>
+                    <input type="text" name="tax_id" value={formData.tax_id || ""} onChange={handleInputChange} className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all" placeholder="例：12345678" />
+                  </div>
                 </div>
               </section>
 
@@ -1718,6 +1802,24 @@ export default function App() {
                         <label className="block text-sm font-medium text-stone-700 mb-1">婚宴日期</label>
                         <input required type="date" name="wedding_date" value={formData.wedding_date} onChange={handleInputChange} className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all" />
                       </div>
+                      <div>
+                        <label className="block text-sm font-medium text-stone-700 mb-1">星期 (中英文)</label>
+                        <select
+                          name="wedding_day_of_week"
+                          value={formData.wedding_day_of_week || ""}
+                          onChange={handleInputChange}
+                          className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all bg-white"
+                        >
+                          <option value="">請選擇星期</option>
+                          <option value="星期日 / Sunday">星期日 / Sunday</option>
+                          <option value="星期一 / Monday">星期一 / Monday</option>
+                          <option value="星期二 / Tuesday">星期二 / Tuesday</option>
+                          <option value="星期三 / Wednesday">星期三 / Wednesday</option>
+                          <option value="星期四 / Thursday">星期四 / Thursday</option>
+                          <option value="星期五 / Friday">星期五 / Friday</option>
+                          <option value="星期六 / Saturday">星期六 / Saturday</option>
+                        </select>
+                      </div>
                       <div className="md:col-span-2">
                         <label className="block text-sm font-medium text-stone-700 mb-1">宴客場地名稱 / 廳別樓層</label>
                         <input required type="text" name="venue_name" value={formData.venue_name} onChange={handleInputChange} className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all" placeholder="例：台北萬豪酒店 / 8F 萬豪廳" />
@@ -1746,12 +1848,10 @@ export default function App() {
                         
                         <div className={`space-y-3 ${formData.schedule_unconfirmed ? 'opacity-50 pointer-events-none' : ''}`}>
                           {[
-                            { id: 'schedule_tea_ceremony', label: '奉茶儀式' },
                             { id: 'schedule_wedding_ceremony', label: '證婚儀式' },
                             { id: 'schedule_welcome_reception', label: '迎賓酒會' },
                             { id: 'schedule_lunch_banquet', label: '浪漫午宴' },
-                            { id: 'schedule_dinner_banquet', label: '浪漫晚宴' },
-                            { id: 'schedule_seeing_off', label: '禮賓謝客' }
+                            { id: 'schedule_dinner_banquet', label: '浪漫晚宴' }
                           ].map(item => (
                             <div key={item.id} className="flex items-center gap-3">
                               <input 
@@ -1767,17 +1867,67 @@ export default function App() {
                                 }}
                                 className="w-4 h-4 text-rose-500 rounded border-stone-300 focus:ring-rose-500"
                               />
-                              <label htmlFor={`check_${item.id}`} className="text-sm text-stone-700 w-20">{item.label}</label>
+                              <label htmlFor={`check_${item.id}`} className="text-sm text-stone-700 w-24 shrink-0">{item.label}</label>
                               <input 
                                 type="time" 
                                 name={item.id}
                                 value={formData[item.id as keyof WeddingData] as string || ""}
                                 onChange={handleInputChange}
-                                disabled={formData[item.id as keyof WeddingData] === ""}
-                                className="px-3 py-1.5 border border-stone-300 rounded-md focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all disabled:opacity-50 disabled:bg-stone-100 text-sm"
+                                disabled={!formData[item.id as keyof WeddingData]}
+                                className="px-3 py-1.5 border border-stone-300 rounded-md focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all disabled:opacity-50 disabled:bg-stone-100 text-sm bg-white"
                               />
                             </div>
                           ))}
+
+                          {/* 自訂行程 1 & 2 */}
+                          <div className="pt-3 mt-3 border-t border-stone-200 space-y-3">
+                            {[
+                              { idx: 1, labelKey: 'schedule_custom_1_label' as const, timeKey: 'schedule_custom_1_time' as const, placeholder: '自訂行程 1（例：After Party）' },
+                              { idx: 2, labelKey: 'schedule_custom_2_label' as const, timeKey: 'schedule_custom_2_time' as const, placeholder: '自訂行程 2（例：文定儀式）' }
+                            ].map(custom => {
+                              const isChecked = Boolean(formData[custom.labelKey] || formData[custom.timeKey]);
+                              return (
+                                <div key={custom.idx} className="flex flex-wrap sm:flex-nowrap items-center gap-3">
+                                  <input
+                                    type="checkbox"
+                                    id={`check_schedule_custom_${custom.idx}`}
+                                    checked={isChecked}
+                                    onChange={(e) => {
+                                      if (!e.target.checked) {
+                                        setFormData(prev => ({ ...prev, [custom.labelKey]: "", [custom.timeKey]: "" }));
+                                      } else {
+                                        setFormData(prev => ({ ...prev, [custom.timeKey]: "12:00" }));
+                                      }
+                                    }}
+                                    className="w-4 h-4 text-rose-500 rounded border-stone-300 focus:ring-rose-500 shrink-0"
+                                  />
+                                  <input
+                                    type="text"
+                                    name={custom.labelKey}
+                                    value={formData[custom.labelKey] || ""}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setFormData(prev => ({
+                                        ...prev,
+                                        [custom.labelKey]: val,
+                                        [custom.timeKey]: val && !prev[custom.timeKey] ? "12:00" : prev[custom.timeKey]
+                                      }));
+                                    }}
+                                    placeholder={custom.placeholder}
+                                    className="flex-1 min-w-[160px] px-3 py-1.5 border border-stone-300 rounded-md focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all text-sm bg-white"
+                                  />
+                                  <input
+                                    type="time"
+                                    name={custom.timeKey}
+                                    value={formData[custom.timeKey] || ""}
+                                    onChange={handleInputChange}
+                                    disabled={!isChecked}
+                                    className="px-3 py-1.5 border border-stone-300 rounded-md focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all disabled:opacity-50 disabled:bg-stone-100 text-sm bg-white"
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -1951,74 +2101,171 @@ export default function App() {
                         )}
                       </div>
                       <img src={publicSettings.wedding_form_image_c || "https://images.unsplash.com/photo-1464802686167-b939a6910659?auto=format&fit=crop&w=800&q=80"} alt="Foil Positions" className="w-full h-auto rounded-lg mb-4" />
-                      <div className="space-y-2">
-                        {[
-                          "不需要燙金，信封正反面皆為『空白』無燙金資訊。",
-                          "背面西式 英文地址",
-                          "正面中式 中文地址",
-                          "加購一面燙金$6/份 (燙金未滿100份以100份計算)"
-                        ].map((option, idx) => (
-                          <label key={idx} className="flex items-start gap-3 cursor-pointer">
-                            <input 
-                              type="radio" 
-                              name="envelope_foil_position" 
-                              value={option}
-                              checked={formData.envelope_foil_position === option}
-                              onChange={handleInputChange}
-                              className="mt-1 w-4 h-4 text-rose-500 border-stone-300 focus:ring-rose-500"
-                            />
-                            <span className="text-sm text-stone-700">{option}</span>
-                          </label>
-                        ))}
+                      {(() => {
+                        const NO_FOIL = "不需要燙金，信封正反面皆為『空白』無燙金資訊。";
+                        const EN_FOIL = "背面西式(舌頭處)";
+                        const EN_FOIL_LEGACY = "背面西式 英文地址";
+                        const ZH_FOIL = "正面中式 中文地址";
+                        const isNoFoil = formData.envelope_foil_position === NO_FOIL;
+                        const isEnSelected = formData.envelope_foil_position === EN_FOIL || formData.envelope_foil_position === EN_FOIL_LEGACY;
+                        const isExtraSide = Boolean(formData.envelope_foil_extra_side) && !isNoFoil;
+                        const showEnAddress = isEnSelected || isExtraSide;
+                        const showZhAddress = formData.envelope_foil_position === ZH_FOIL || isExtraSide;
+
+                        return (
+                          <div className="space-y-3">
+                            {/* 單選 1：不需要燙金 */}
+                            <label className="flex items-start gap-3 cursor-pointer">
+                              <input 
+                                type="radio" 
+                                name="envelope_foil_position" 
+                                value={NO_FOIL}
+                                checked={formData.envelope_foil_position === NO_FOIL}
+                                onChange={(e) => setFormData(prev => ({
+                                  ...prev,
+                                  envelope_foil_position: e.target.value,
+                                  envelope_foil_extra_side: false
+                                }))}
+                                className="mt-1 w-4 h-4 text-rose-500 border-stone-300 focus:ring-rose-500"
+                              />
+                              <span className="text-sm text-stone-700">{NO_FOIL}</span>
+                            </label>
+
+                            {/* 單選 2：背面西式(舌頭處) */}
+                            <div>
+                              <label className="flex items-start gap-3 cursor-pointer">
+                                <input 
+                                  type="radio" 
+                                  name="envelope_foil_position" 
+                                  value={EN_FOIL}
+                                  checked={isEnSelected}
+                                  onChange={handleInputChange}
+                                  className="mt-1 w-4 h-4 text-rose-500 border-stone-300 focus:ring-rose-500"
+                                />
+                                <span className="text-sm text-stone-700">
+                                  {EN_FOIL}
+                                  <span className="block text-xs text-stone-500 mt-0.5">[註] 可放上英文地址 / 或是 只要logo即可</span>
+                                </span>
+                              </label>
+                              {showEnAddress && (
+                                <div className="mt-2 ml-7 space-y-1.5">
+                                  <textarea
+                                    name="envelope_address_en"
+                                    value={formData.envelope_address_en || ""}
+                                    onChange={(e) => setFormData(prev => ({ ...prev, envelope_address_en: e.target.value }))}
+                                    className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all min-h-[84px] text-sm"
+                                    placeholder="請輸入英文地址（含郵遞區號），若只要 logo 可留空或備註"
+                                  />
+                                  <p className="text-xs text-rose-500">
+                                    [註] 英文地址可至中華郵政自行翻譯，再提供會比較準確唷 謝謝
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* 單選 3：正面中式 中文地址 */}
+                            <div>
+                              <label className="flex items-start gap-3 cursor-pointer">
+                                <input 
+                                  type="radio" 
+                                  name="envelope_foil_position" 
+                                  value={ZH_FOIL}
+                                  checked={formData.envelope_foil_position === ZH_FOIL}
+                                  onChange={handleInputChange}
+                                  className="mt-1 w-4 h-4 text-rose-500 border-stone-300 focus:ring-rose-500"
+                                />
+                                <span className="text-sm text-stone-700">{ZH_FOIL}</span>
+                              </label>
+                              {showZhAddress && (
+                                <div className="mt-2 ml-7 space-y-1.5">
+                                  <textarea
+                                    name="envelope_address_zh"
+                                    value={formData.envelope_address_zh || ""}
+                                    onChange={(e) => setFormData(prev => ({ ...prev, envelope_address_zh: e.target.value }))}
+                                    className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all min-h-[96px] text-sm"
+                                    placeholder="請輸入中文地址（含郵遞區號）、男/女方說明、是否加上電話與姓氏緘"
+                                  />
+                                  <p className="text-xs text-rose-500">
+                                    [註] 請提供郵遞區號！若需要雙方的地址也可以一起提供並清楚說明哪一個是男方，是否要加上電話與姓氏緘也可以在這說明即可。
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* 獨立多選加購項目 */}
+                            {!isNoFoil && (
+                              <div className="pt-3 mt-3 border-t border-stone-200">
+                                <label className="flex items-start gap-3 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    name="envelope_foil_extra_side"
+                                    checked={Boolean(formData.envelope_foil_extra_side)}
+                                    onChange={(e) => setFormData(prev => ({ ...prev, envelope_foil_extra_side: e.target.checked }))}
+                                    className="mt-1 w-4 h-4 text-rose-500 rounded border-stone-300 focus:ring-rose-500"
+                                  />
+                                  <span className="text-sm font-medium text-stone-800">
+                                    加購一面燙金$6/份 (燙金未滿100份以100份計算)
+                                    <span className="block text-xs font-normal text-stone-500 mt-0.5">
+                                      勾選後可同時填寫正、反面（中文與英文）地址
+                                    </span>
+                                  </span>
+                                </label>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </div>
+
+                    {formData.envelope_sender_address && !formData.envelope_address_en && !formData.envelope_address_zh && formData.envelope_foil_position !== "不需要燙金，信封正反面皆為『空白』無燙金資訊。" && (
+                      <div className="bg-stone-50 p-4 rounded-xl border border-stone-200">
+                        <h3 className="text-sm font-medium text-stone-800 mb-1">d. 信封上寄件人地址或資訊 (原填寫資料)</h3>
+                        <textarea name="envelope_sender_address" value={formData.envelope_sender_address} onChange={(e) => setFormData(prev => ({ ...prev, envelope_sender_address: e.target.value }))} className="w-full px-4 py-2 bg-white border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all min-h-[80px] text-sm" />
                       </div>
-                    </div>
+                    )}
 
-                    <div className="bg-stone-50 p-4 rounded-xl border border-stone-200">
-                      <h3 className="text-sm font-medium text-stone-800 mb-1">d. 信封上寄件人地址或資訊</h3>
-                      <p className="text-xs text-rose-500 mb-3 font-medium">請提供郵遞區號！郵遞區號！！！英文地址可至中華郵政自行翻譯，再提供會比較準確唷 謝謝</p>
-                      <textarea name="envelope_sender_address" value={formData.envelope_sender_address} onChange={(e) => setFormData(prev => ({ ...prev, envelope_sender_address: e.target.value }))} className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all min-h-[100px]" placeholder="可輸入男方家/女方家/雙方，請務必包含郵遞區號" />
-                    </div>
-
-                    <div className="bg-stone-50 p-4 rounded-xl border border-stone-200">
-                      <div className="flex items-start justify-between mb-1">
-                        <div>
-                          <h3 className="text-sm font-medium text-stone-800">e. 信封燙印Logo</h3>
-                          <p className="text-xs text-stone-500 mb-3">請輸入代號 (A-O)</p>
+                    {formData.envelope_foil_position !== "不需要燙金，信封正反面皆為『空白』無燙金資訊。" && (
+                      <div className="bg-stone-50 p-4 rounded-xl border border-stone-200">
+                        <div className="flex items-start justify-between mb-1">
+                          <div>
+                            <h3 className="text-sm font-medium text-stone-800">e. 信封燙印Logo</h3>
+                            <p className="text-xs text-stone-500 mb-3">請輸入代號 (A-O)</p>
+                          </div>
+                          {currentUser && (
+                            <label className="cursor-pointer bg-white border border-stone-200 shadow-sm text-stone-600 px-2 py-1 rounded text-xs hover:bg-stone-50 flex items-center gap-1 transition-colors mt-0.5 shrink-0 ml-2">
+                              <Upload className="w-3 h-3" />
+                              更換圖片
+                              <input 
+                                type="file" 
+                                accept="image/*" 
+                                className="hidden" 
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  const reader = new FileReader();
+                                  reader.onloadend = async () => {
+                                    try {
+                                      const res = await fetch('/api/settings', {
+                                        method: 'PUT',
+                                        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                                        body: JSON.stringify({ wedding_form_image_e: reader.result })
+                                      });
+                                      if (res.ok) {
+                                        setPublicSettings(prev => ({ ...prev, wedding_form_image_e: reader.result as string }));
+                                        alert('圖片更新成功');
+                                      } else alert('圖片更新失敗');
+                                    } catch(e) { alert('發生錯誤'); }
+                                  };
+                                  reader.readAsDataURL(file);
+                                }}
+                              />
+                            </label>
+                          )}
                         </div>
-                        {currentUser && (
-                          <label className="cursor-pointer bg-white border border-stone-200 shadow-sm text-stone-600 px-2 py-1 rounded text-xs hover:bg-stone-50 flex items-center gap-1 transition-colors mt-0.5 shrink-0 ml-2">
-                            <Upload className="w-3 h-3" />
-                            更換圖片
-                            <input 
-                              type="file" 
-                              accept="image/*" 
-                              className="hidden" 
-                              onChange={(e) => {
-                                const file = e.target.files?.[0];
-                                if (!file) return;
-                                const reader = new FileReader();
-                                reader.onloadend = async () => {
-                                  try {
-                                    const res = await fetch('/api/settings', {
-                                      method: 'PUT',
-                                      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                                      body: JSON.stringify({ wedding_form_image_e: reader.result })
-                                    });
-                                    if (res.ok) {
-                                      setPublicSettings(prev => ({ ...prev, wedding_form_image_e: reader.result as string }));
-                                      alert('圖片更新成功');
-                                    } else alert('圖片更新失敗');
-                                  } catch(e) { alert('發生錯誤'); }
-                                };
-                                reader.readAsDataURL(file);
-                              }}
-                            />
-                          </label>
-                        )}
+                        <img src={publicSettings.wedding_form_image_e || "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80"} alt="Envelope Logos" className="w-full h-auto rounded-lg mb-4" />
+                        <input type="text" name="envelope_logo" value={formData.envelope_logo} onChange={handleInputChange} className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all bg-white" placeholder="例：A" />
                       </div>
-                      <img src={publicSettings.wedding_form_image_e || "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80"} alt="Envelope Logos" className="w-full h-auto rounded-lg mb-4" />
-                      <input type="text" name="envelope_logo" value={formData.envelope_logo} onChange={handleInputChange} className="w-full px-4 py-2 border border-stone-300 rounded-lg focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all" placeholder="例：A" />
-                    </div>
+                    )}
                   </div>
                 </section>
               )}
@@ -2597,6 +2844,8 @@ export default function App() {
                                             <p><span className="text-stone-400">收件人：</span>{sub.receiver_name || "未提供"}</p>
                                             <p><span className="text-stone-400">電話：</span>{sub.receiver_phone || "未提供"}</p>
                                             <p><span className="text-stone-400">Email：</span>{sub.email || "未提供"}</p>
+                                            {sub.mobile_carrier && <p><span className="text-stone-400">手機載具：</span>{sub.mobile_carrier}</p>}
+                                            {sub.tax_id && <p><span className="text-stone-400">統編：</span>{sub.tax_id}</p>}
                                             <p><span className="text-stone-400">地址：</span>{sub.receiver_address || "未提供"}</p>
                                           </div>
                                         </div>
@@ -2605,6 +2854,7 @@ export default function App() {
                                           <div className="space-y-1 text-stone-600">
                                             <p><span className="text-stone-400">新郎：</span>{sub.groom_name_zh} {sub.groom_name_en}</p>
                                             <p><span className="text-stone-400">新娘：</span>{sub.bride_name_zh} {sub.bride_name_en}</p>
+                                            {sub.wedding_day_of_week && <p><span className="text-stone-400">星期：</span>{sub.wedding_day_of_week}</p>}
                                             <p className="mt-2 pt-2 border-t border-stone-100"><span className="text-stone-400">男方家長：</span>{sub.groom_father_name} {sub.groom_mother_name}</p>
                                             <p><span className="text-stone-400">女方家長：</span>{sub.bride_father_name} {sub.bride_mother_name}</p>
                                             {sub.grandparents_names && <p><span className="text-stone-400">祖父母：</span>{sub.grandparents_names}</p>}
@@ -2623,7 +2873,13 @@ export default function App() {
                                               {sub.schedule_lunch_banquet && <p><span className="text-stone-400">午宴：</span>{sub.schedule_lunch_banquet}</p>}
                                               {sub.schedule_dinner_banquet && <p><span className="text-stone-400">晚宴：</span>{sub.schedule_dinner_banquet}</p>}
                                               {sub.schedule_seeing_off && <p><span className="text-stone-400">謝客：</span>{sub.schedule_seeing_off}</p>}
-                                              {!sub.schedule_tea_ceremony && !sub.schedule_wedding_ceremony && !sub.schedule_welcome_reception && !sub.schedule_lunch_banquet && !sub.schedule_dinner_banquet && !sub.schedule_seeing_off && <p>無提供詳細行程</p>}
+                                              {(sub.schedule_custom_1_label || sub.schedule_custom_1_time) && (
+                                                <p><span className="text-stone-400">{sub.schedule_custom_1_label || "自訂行程 1"}：</span>{sub.schedule_custom_1_time || "-"}</p>
+                                              )}
+                                              {(sub.schedule_custom_2_label || sub.schedule_custom_2_time) && (
+                                                <p><span className="text-stone-400">{sub.schedule_custom_2_label || "自訂行程 2"}：</span>{sub.schedule_custom_2_time || "-"}</p>
+                                              )}
+                                              {!sub.schedule_tea_ceremony && !sub.schedule_wedding_ceremony && !sub.schedule_welcome_reception && !sub.schedule_lunch_banquet && !sub.schedule_dinner_banquet && !sub.schedule_seeing_off && !sub.schedule_custom_1_label && !sub.schedule_custom_1_time && !sub.schedule_custom_2_label && !sub.schedule_custom_2_time && <p>無提供詳細行程</p>}
                                             </div>
                                           )}
                                         </div>
@@ -2636,8 +2892,21 @@ export default function App() {
                                             <p><span className="text-stone-400">封蠟顏色：</span>{sub.wax_seal_color || "未提供"}</p>
                                             <p><span className="text-stone-400">信封顏色：</span>{sub.envelope_color || "未提供"}</p>
                                             <p><span className="text-stone-400">燙金位置：</span>{sub.envelope_foil_position || "未提供"}</p>
-                                            <p><span className="text-stone-400">信封燙印Logo：</span>{sub.envelope_logo || "未提供"}</p>
-                                            <p><span className="text-stone-400">寄件資訊：</span><br/>{sub.envelope_sender_address || "未提供"}</p>
+                                            {Boolean(sub.envelope_foil_extra_side) && (
+                                              <p><span className="text-rose-600 font-medium">＋ 加購一面燙金 ($6/份)</span></p>
+                                            )}
+                                            {sub.envelope_foil_position !== "不需要燙金，信封正反面皆為『空白』無燙金資訊。" && (
+                                              <p><span className="text-stone-400">信封燙印Logo：</span>{sub.envelope_logo || "未提供"}</p>
+                                            )}
+                                            {sub.envelope_address_en && (
+                                              <p className="whitespace-pre-wrap"><span className="text-stone-400">英文地址：</span><br/>{sub.envelope_address_en}</p>
+                                            )}
+                                            {sub.envelope_address_zh && (
+                                              <p className="whitespace-pre-wrap"><span className="text-stone-400">中文地址：</span><br/>{sub.envelope_address_zh}</p>
+                                            )}
+                                            {!sub.envelope_address_en && !sub.envelope_address_zh && (
+                                              <p className="whitespace-pre-wrap"><span className="text-stone-400">寄件資訊：</span><br/>{sub.envelope_sender_address || "未提供"}</p>
+                                            )}
                                           </div>
                                         </div>
                                         <div className="md:col-span-3 border-t border-stone-200 pt-4 mt-2">

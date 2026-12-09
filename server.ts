@@ -288,6 +288,7 @@ async function startServer() {
       bride_name_zh TEXT,
       bride_name_en TEXT,
       wedding_date TEXT,
+      wedding_day_of_week TEXT,
       wedding_time TEXT,
       venue_name TEXT,
       venue_address TEXT,
@@ -305,17 +306,26 @@ async function startServer() {
       schedule_lunch_banquet TEXT,
       schedule_dinner_banquet TEXT,
       schedule_seeing_off TEXT,
+      schedule_custom_1_label TEXT,
+      schedule_custom_1_time TEXT,
+      schedule_custom_2_label TEXT,
+      schedule_custom_2_time TEXT,
       invitation_quantity INTEGER,
       envelope_sender_address TEXT,
+      envelope_address_en TEXT,
+      envelope_address_zh TEXT,
       receiver_name TEXT,
       receiver_phone TEXT,
       receiver_address TEXT,
       email TEXT,
+      mobile_carrier TEXT,
+      tax_id TEXT,
       schedule_unconfirmed INTEGER,
       wax_seal_style TEXT,
       wax_seal_color TEXT,
       envelope_color TEXT,
       envelope_foil_position TEXT,
+      envelope_foil_extra_side INTEGER DEFAULT 0,
       envelope_logo TEXT,
       designer_id INTEGER,
       status TEXT DEFAULT '新進訂單',
@@ -522,7 +532,17 @@ async function startServer() {
       { name: 'order_type', type: "TEXT DEFAULT 'invitation'" },
       { name: 'unsubscribed', type: 'INTEGER DEFAULT 0' },
       { name: 'notes', type: 'TEXT' },
-      { name: 'shipped_date', type: 'TEXT' }
+      { name: 'shipped_date', type: 'TEXT' },
+      { name: 'mobile_carrier', type: 'TEXT' },
+      { name: 'tax_id', type: 'TEXT' },
+      { name: 'wedding_day_of_week', type: 'TEXT' },
+      { name: 'schedule_custom_1_label', type: 'TEXT' },
+      { name: 'schedule_custom_1_time', type: 'TEXT' },
+      { name: 'schedule_custom_2_label', type: 'TEXT' },
+      { name: 'schedule_custom_2_time', type: 'TEXT' },
+      { name: 'envelope_foil_extra_side', type: 'INTEGER DEFAULT 0' },
+      { name: 'envelope_address_en', type: 'TEXT' },
+      { name: 'envelope_address_zh', type: 'TEXT' }
     ];
 
     for (const col of newColumns) {
@@ -1229,26 +1249,30 @@ async function startServer() {
       const { orderCode } = req.params;
       const {
         groom_name_zh, groom_name_en, bride_name_zh, bride_name_en,
-        wedding_date, wedding_time, venue_name, venue_address,
+        wedding_date, wedding_day_of_week, wedding_time, venue_name, venue_address,
         groom_father_name, groom_mother_name, bride_father_name, bride_mother_name,
         grandparents_names, schedule_tea_ceremony, schedule_wedding_ceremony,
         schedule_welcome_reception, schedule_lunch_banquet, schedule_dinner_banquet, schedule_seeing_off,
-        envelope_sender_address, receiver_name, receiver_phone, receiver_address,
-        email, schedule_unconfirmed,
-        invitation_quantity, envelope_color, envelope_foil_position, envelope_logo,
+        schedule_custom_1_label, schedule_custom_1_time, schedule_custom_2_label, schedule_custom_2_time,
+        envelope_sender_address, envelope_address_en, envelope_address_zh,
+        receiver_name, receiver_phone, receiver_address,
+        email, mobile_carrier, tax_id, schedule_unconfirmed,
+        invitation_quantity, envelope_color, envelope_foil_position, envelope_foil_extra_side, envelope_logo,
         wax_seal_style, wax_seal_color
       } = req.body;
 
       const stmt = db.prepare(`
         UPDATE weddings SET
           groom_name_zh = ?, groom_name_en = ?, bride_name_zh = ?, bride_name_en = ?,
-          wedding_date = ?, wedding_time = ?, venue_name = ?, venue_address = ?,
+          wedding_date = ?, wedding_day_of_week = ?, wedding_time = ?, venue_name = ?, venue_address = ?,
           groom_father_name = ?, groom_mother_name = ?, bride_father_name = ?, bride_mother_name = ?,
           grandparents_names = ?, schedule_tea_ceremony = ?, schedule_wedding_ceremony = ?,
           schedule_welcome_reception = ?, schedule_lunch_banquet = ?, schedule_dinner_banquet = ?, schedule_seeing_off = ?,
-          envelope_sender_address = ?, receiver_name = ?, receiver_phone = ?, receiver_address = ?,
-          email = ?, schedule_unconfirmed = ?,
-          invitation_quantity = ?, envelope_color = ?, envelope_foil_position = ?, envelope_logo = ?,
+          schedule_custom_1_label = ?, schedule_custom_1_time = ?, schedule_custom_2_label = ?, schedule_custom_2_time = ?,
+          envelope_sender_address = ?, envelope_address_en = ?, envelope_address_zh = ?,
+          receiver_name = ?, receiver_phone = ?, receiver_address = ?,
+          email = ?, mobile_carrier = ?, tax_id = ?, schedule_unconfirmed = ?,
+          invitation_quantity = ?, envelope_color = ?, envelope_foil_position = ?, envelope_foil_extra_side = ?, envelope_logo = ?,
           wax_seal_style = ?, wax_seal_color = ?,
           status = '新進訂單'
         WHERE order_code = ?
@@ -1256,13 +1280,15 @@ async function startServer() {
 
       const info = await stmt.run(
         groom_name_zh, groom_name_en, bride_name_zh, bride_name_en,
-        wedding_date, wedding_time, venue_name, venue_address,
+        wedding_date, wedding_day_of_week || "", wedding_time, venue_name, venue_address,
         groom_father_name, groom_mother_name, bride_father_name, bride_mother_name,
-        grandparents_names, schedule_tea_ceremony, schedule_wedding_ceremony,
-        schedule_welcome_reception, schedule_lunch_banquet, schedule_dinner_banquet, schedule_seeing_off,
-        envelope_sender_address, receiver_name, receiver_phone, receiver_address,
-        email, schedule_unconfirmed ? 1 : 0,
-        invitation_quantity, envelope_color, envelope_foil_position, envelope_logo,
+        grandparents_names, schedule_tea_ceremony || "", schedule_wedding_ceremony,
+        schedule_welcome_reception, schedule_lunch_banquet, schedule_dinner_banquet, schedule_seeing_off || "",
+        schedule_custom_1_label || "", schedule_custom_1_time || "", schedule_custom_2_label || "", schedule_custom_2_time || "",
+        envelope_sender_address || "", envelope_address_en || "", envelope_address_zh || "",
+        receiver_name, receiver_phone, receiver_address,
+        email, mobile_carrier || "", tax_id || "", schedule_unconfirmed ? 1 : 0,
+        invitation_quantity, envelope_color, envelope_foil_position, envelope_foil_extra_side ? 1 : 0, envelope_logo || "",
         wax_seal_style, wax_seal_color,
         orderCode
       );
@@ -1286,14 +1312,16 @@ async function startServer() {
       // Filter out fields that shouldn't be updated directly like id, created_at
       const allowedFields = [
         'groom_name_zh', 'groom_name_en', 'bride_name_zh', 'bride_name_en',
-        'wedding_date', 'wedding_time', 'venue_name', 'venue_address',
+        'wedding_date', 'wedding_day_of_week', 'wedding_time', 'venue_name', 'venue_address',
         'template_id', 'contact_source', 'social_id', 'groom_father_name',
         'groom_mother_name', 'bride_father_name', 'bride_mother_name',
         'grandparents_names', 'schedule_tea_ceremony', 'schedule_wedding_ceremony',
         'schedule_welcome_reception', 'schedule_lunch_banquet', 'schedule_dinner_banquet', 'schedule_seeing_off',
-        'invitation_quantity', 'envelope_sender_address', 'receiver_name',
-        'receiver_phone', 'receiver_address', 'email', 'schedule_unconfirmed',
-        'wax_seal_style', 'wax_seal_color', 'envelope_color', 'envelope_foil_position',
+        'schedule_custom_1_label', 'schedule_custom_1_time', 'schedule_custom_2_label', 'schedule_custom_2_time',
+        'invitation_quantity', 'envelope_sender_address', 'envelope_address_en', 'envelope_address_zh',
+        'receiver_name', 'receiver_phone', 'receiver_address', 'email', 'mobile_carrier', 'tax_id',
+        'schedule_unconfirmed', 'wax_seal_style', 'wax_seal_color', 'envelope_color',
+        'envelope_foil_position', 'envelope_foil_extra_side',
         'envelope_logo', 'designer_id', 'status', 'tracking_number', 'payment_date',
         'amount', 'design_deadline', 'delivery_date', 'processing_options',
         'bank_last_5', 'tax', 'invoice_number', 'tags', 'notes', 'shipped_date'
@@ -1305,7 +1333,11 @@ async function startServer() {
       for (const key of Object.keys(data)) {
         if (allowedFields.includes(key)) {
           updateFields.push(`${key} = ?`);
-          updateValues.push(data[key]);
+          if (key === 'schedule_unconfirmed' || key === 'envelope_foil_extra_side') {
+            updateValues.push(data[key] ? 1 : 0);
+          } else {
+            updateValues.push(data[key]);
+          }
         }
       }
 
@@ -2172,7 +2204,7 @@ async function startServer() {
         `新娘中文名：${wedding.bride_name_zh || '-'}`,
         `新娘英文名：${wedding.bride_name_en || '-'}`,
         '',
-        `婚宴日期：${wedding.wedding_date || '-'}`,
+        `婚宴日期：${wedding.wedding_date || '-'}${wedding.wedding_day_of_week ? ` (${wedding.wedding_day_of_week})` : ''}`,
         `婚宴時間：${wedding.wedding_time || '-'}`,
         `場地名稱：${wedding.venue_name || '-'}`,
         `場地地址：${wedding.venue_address || '-'}`,
@@ -2183,24 +2215,31 @@ async function startServer() {
         `新娘母親：${wedding.bride_mother_name || '-'}`,
         `祖父母：${wedding.grandparents_names || '-'}`,
         '',
-        `文定儀式：${wedding.schedule_tea_ceremony || '-'}`,
-        `結婚儀式：${wedding.schedule_wedding_ceremony || '-'}`,
+        ...(wedding.schedule_tea_ceremony ? [`奉茶儀式：${wedding.schedule_tea_ceremony}`] : []),
+        `證婚儀式：${wedding.schedule_wedding_ceremony || '-'}`,
         `迎賓酒會：${wedding.schedule_welcome_reception || '-'}`,
-        `午宴：${wedding.schedule_lunch_banquet || '-'}`,
-        `晚宴：${wedding.schedule_dinner_banquet || '-'}`,
-        `送客：${wedding.schedule_seeing_off || '-'}`,
+        `浪漫午宴：${wedding.schedule_lunch_banquet || '-'}`,
+        `浪漫晚宴：${wedding.schedule_dinner_banquet || '-'}`,
+        ...(wedding.schedule_seeing_off ? [`禮賓謝客：${wedding.schedule_seeing_off}`] : []),
+        ...(wedding.schedule_custom_1_label || wedding.schedule_custom_1_time ? [`${wedding.schedule_custom_1_label || '自訂行程 1'}：${wedding.schedule_custom_1_time || '-'}`] : []),
+        ...(wedding.schedule_custom_2_label || wedding.schedule_custom_2_time ? [`${wedding.schedule_custom_2_label || '自訂行程 2'}：${wedding.schedule_custom_2_time || '-'}`] : []),
         '',
         `喜帖數量：${wedding.invitation_quantity || '-'}`,
-        `信封寄件人地址：${wedding.envelope_sender_address || '-'}`,
         `收件人姓名：${wedding.receiver_name || '-'}`,
         `收件人電話：${wedding.receiver_phone || '-'}`,
         `收件人地址：${wedding.receiver_address || '-'}`,
         `Email：${wedding.email || '-'}`,
+        `手機載具：${wedding.mobile_carrier || '-'}`,
+        `統一編號：${wedding.tax_id || '-'}`,
         '',
         `封蠟款式：${wedding.wax_seal_style || '-'}`,
         `封蠟顏色：${wedding.wax_seal_color || '-'}`,
         `信封顏色：${wedding.envelope_color || '-'}`,
         `信封燙金位置：${wedding.envelope_foil_position || '-'}`,
+        `加購一面燙金($6/份)：${wedding.envelope_foil_extra_side ? '是' : '否'}`,
+        ...(wedding.envelope_address_en ? [`信封英文地址：${wedding.envelope_address_en}`] : []),
+        ...(wedding.envelope_address_zh ? [`信封中文地址：${wedding.envelope_address_zh}`] : []),
+        ...(wedding.envelope_sender_address && !wedding.envelope_address_en && !wedding.envelope_address_zh ? [`信封寄件人地址：${wedding.envelope_sender_address}`] : []),
         `信封 Logo：${wedding.envelope_logo || '-'}`,
         '',
         `【加工選項】`
