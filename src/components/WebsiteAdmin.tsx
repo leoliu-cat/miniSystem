@@ -416,6 +416,14 @@ export default function WebsiteAdmin({
         showAlert("成功", "已成功儲存");
         setEditingItem(null);
         fetchData(activeTab);
+        if (
+          activeTab === "categories" ||
+          activeTab === "collections" ||
+          activeTab === "addon_groups" ||
+          activeTab === "pricing_rules"
+        ) {
+          fetchFilters();
+        }
       } else {
         if (res.status === 401 || res.status === 403) {
            showAlert("錯誤", "登入已過期，請重新整理頁面重新登入");
@@ -446,6 +454,14 @@ export default function WebsiteAdmin({
         });
         if (res.ok) {
           fetchData(activeTab);
+          if (
+            activeTab === "categories" ||
+            activeTab === "collections" ||
+            activeTab === "addon_groups" ||
+            activeTab === "pricing_rules"
+          ) {
+            fetchFilters();
+          }
         } else {
           showAlert("錯誤", "刪除失敗");
         }
@@ -486,45 +502,70 @@ export default function WebsiteAdmin({
 
           <div className="p-6 overflow-y-auto flex-1 custom-scrollbar">
             <form id="entity-form" onSubmit={handleSave} className="space-y-4">
-              {(activeTab === "collections" || activeTab === "posts") && (
+              {(activeTab === "categories" || activeTab === "collections" || activeTab === "posts") && (() => {
+                const imgField =
+                  activeTab === "categories"
+                    ? "image_url"
+                    : activeTab === "collections"
+                      ? "cover_image"
+                      : "feature_image";
+                const altField =
+                  activeTab === "categories"
+                    ? "image_alt"
+                    : activeTab === "collections"
+                      ? "cover_image_alt"
+                      : "feature_image_alt";
+                const rawImgUrl = editingItem[imgField];
+                const safeImgUrl =
+                  typeof rawImgUrl === "string" &&
+                  (rawImgUrl.startsWith("/uploads/") ||
+                    rawImgUrl.startsWith("https://") ||
+                    rawImgUrl.startsWith("http://"))
+                    ? rawImgUrl
+                    : "";
+
+                return (
                 <div className="flex gap-4">
                    <div className="flex-1">
                       <label className="block text-sm font-medium text-stone-700 mb-1">
-                        圖片上傳 ({activeTab === "collections" ? "封面縮圖" : "精選圖片"})
+                        圖片上傳 ({activeTab === "categories" ? "封面縮圖" : activeTab === "collections" ? "封面縮圖" : "精選圖片"})
                       </label>
                       <div className="flex gap-4 items-center">
-                         {(activeTab === "collections" ? editingItem.cover_image : editingItem.feature_image) ? (
+                         {safeImgUrl ? (
                             <div className="flex flex-col gap-2 p-2 border border-stone-200 rounded-xl max-w-[200px]">
                                <div className="relative group aspect-square">
-                                 <img src={activeTab === "collections" ? editingItem.cover_image : editingItem.feature_image} className="w-full h-full object-cover rounded-lg" alt="" />
-                                 <button type="button" onClick={async () => {
-                                    const imgUrl = activeTab === "collections" ? editingItem.cover_image : editingItem.feature_image;
-                                    if (imgUrl) {
-                                      if (!confirm(`確定要從系統中永久刪除這張圖片嗎？\n(注意：如果在其他地方有使用到這張圖片，將會一併失效)`)) {
-                                        return; // User cancelled
+                                 <img src={safeImgUrl} className="w-full h-full object-cover rounded-lg" alt={editingItem[altField] || ""} />
+                                 <button type="button" onClick={() => {
+                                    const imgUrl = editingItem[imgField];
+                                    if (!imgUrl) return;
+                                    showConfirm(
+                                      "刪除圖片",
+                                      "確定要從系統中永久刪除這張圖片嗎？\n(注意：如果在其他地方有使用到這張圖片，將會一併失效)",
+                                      async () => {
+                                        try {
+                                          await fetch("/api/admin/upload", {
+                                            method: "DELETE",
+                                            headers: {
+                                              "Content-Type": "application/json",
+                                              Authorization: `Bearer ${token}`
+                                            },
+                                            body: JSON.stringify({ url: imgUrl })
+                                          });
+                                        } catch (err) {
+                                          console.error("Failed to delete image", err);
+                                        }
+                                        setEditingItem((prev: any) =>
+                                          prev ? { ...prev, [imgField]: "", [altField]: "" } : prev
+                                        );
                                       }
-                                      try {
-                                        const token = localStorage.getItem("token");
-                                        await fetch("/api/admin/upload", {
-                                          method: "DELETE",
-                                          headers: {
-                                            "Content-Type": "application/json",
-                                            Authorization: `Bearer ${token}`
-                                          },
-                                          body: JSON.stringify({ url: imgUrl })
-                                        });
-                                      } catch (err) {
-                                        console.error("Failed to delete image", err);
-                                      }
-                                    }
-                                    setEditingItem({...editingItem, [activeTab === "collections" ? "cover_image" : "feature_image"]: ""});
+                                    );
                                  }} className="absolute top-1 right-1 bg-red-500 text-white p-1 rounded-full opacity-0 group-hover:opacity-100 transition-opacity">
                                     <X className="w-3 h-3" />
                                  </button>
                                </div>
                                <input type="text" placeholder="替代文字 (Alt)" 
-                                   value={(activeTab === "collections" ? editingItem.cover_image_alt : editingItem.feature_image_alt) || ""} 
-                                   onChange={e => setEditingItem({...editingItem, [activeTab === "collections" ? "cover_image_alt" : "feature_image_alt"]: e.target.value})}
+                                   value={editingItem[altField] || ""} 
+                                   onChange={e => setEditingItem({...editingItem, [altField]: e.target.value})}
                                    className="w-full px-2 py-1 text-xs border border-stone-300 rounded focus:ring-1 focus:ring-rose-500 outline-none" />
                             </div>
                          ) : (
@@ -538,11 +579,12 @@ export default function WebsiteAdmin({
                                  try {
                                    const url = await uploadImageFile(file);
                                    if (url) {
-                                      setEditingItem({...editingItem, [activeTab === "collections" ? "cover_image" : "feature_image"]: url});
+                                      setEditingItem((prev: any) => prev ? { ...prev, [imgField]: url } : prev);
                                    }
                                  } catch (err: any) {
                                    showAlert("錯誤", "上傳發生錯誤: " + err.message);
                                  } finally {
+                                   e.target.value = "";
                                    setIsUploadingImage(false);
                                  }
                                }} />
@@ -551,7 +593,8 @@ export default function WebsiteAdmin({
                       </div>
                    </div>
                 </div>
-              )}
+                );
+              })()}
 
               {(activeTab === "categories" ||
                 activeTab === "collections" ||
@@ -613,6 +656,29 @@ export default function WebsiteAdmin({
                       placeholder="如: floral-invitation"
                     />
                   </div>}
+                  {activeTab === "categories" && (
+                    <div>
+                      <label className="block text-sm font-medium text-stone-700 mb-1">
+                        前台是否顯示圖片
+                      </label>
+                      <select
+                        value={editingItem.show_image === undefined || editingItem.show_image === null ? 1 : (editingItem.show_image ? 1 : 0)}
+                        onChange={(e) =>
+                          setEditingItem({
+                            ...editingItem,
+                            show_image: parseInt(e.target.value, 10),
+                          })
+                        }
+                        className="w-full px-3 py-2 border border-stone-300 rounded-xl focus:ring-2 focus:ring-rose-500 outline-none"
+                      >
+                        <option value={1}>顯示圖片</option>
+                        <option value={0}>不顯示圖片（隱藏）</option>
+                      </select>
+                      <p className="text-xs text-stone-400 mt-1">
+                        選擇「不顯示圖片」時，前台不會呈現分類圖片，但後台仍會保留已上傳的圖片。
+                      </p>
+                    </div>
+                  )}
                   {activeTab === "collections" && <div>
                     <label className="block text-sm font-medium text-stone-700 mb-1">
                       狀態 (在前台顯示)
@@ -2314,6 +2380,8 @@ export default function WebsiteAdmin({
                   .filter((g: any) => g.is_default_for_invitation)
                   .map((g: any) => g.id);
                 initItem.product_type = "custom_invitation";
+              } else if (activeTab === "categories") {
+                initItem.show_image = 1;
               } else if (activeTab === "pricing_rules") {
                 initItem.rule_type = "volume";
                 initItem.tiers = [];
@@ -2349,6 +2417,11 @@ export default function WebsiteAdmin({
               <th className="py-3 px-4 text-xs font-medium text-stone-500 uppercase">
                 {activeTab === "orders" ? "收件人" : "名稱"}
               </th>
+              {activeTab === "categories" && (
+                <th className="py-3 px-4 text-xs font-medium text-stone-500 uppercase">
+                  圖片
+                </th>
+              )}
               {activeTab === "orders" && (
                 <>
                   <th className="py-3 px-4 text-xs font-medium text-stone-500 uppercase">
@@ -2373,6 +2446,11 @@ export default function WebsiteAdmin({
                   {activeTab === "orders" ? "總金額" : activeTab === "addon_groups" ? "類型" : activeTab === "pricing_rules" ? "類型" : "Slug"}
                 </th>
               )}
+              {activeTab === "categories" && (
+                <th className="py-3 px-4 text-xs font-medium text-stone-500 uppercase">
+                  前台圖片
+                </th>
+              )}
               {(activeTab === "products" || activeTab === "collections") && (
                 <th className="py-3 px-4 text-xs font-medium text-stone-500 uppercase">
                   狀態
@@ -2391,13 +2469,13 @@ export default function WebsiteAdmin({
           <tbody>
             {isLoading ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-stone-500">
+                <td colSpan={7} className="py-8 text-center text-stone-500">
                   載入中...
                 </td>
               </tr>
             ) : displayData.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-stone-500">
+                <td colSpan={7} className="py-8 text-center text-stone-500">
                   目前沒有資料
                 </td>
               </tr>
@@ -2423,6 +2501,22 @@ export default function WebsiteAdmin({
                         })()
                       : item.title || item.name}
                   </td>
+                  {activeTab === "categories" && (
+                    <td className="py-3 px-4 text-sm">
+                      {typeof item.image_url === "string" &&
+                      (item.image_url.startsWith("/uploads/") ||
+                        item.image_url.startsWith("https://") ||
+                        item.image_url.startsWith("http://")) ? (
+                        <img
+                          src={item.image_url}
+                          alt={item.image_alt || item.name || ""}
+                          className="w-10 h-10 object-cover rounded-lg border border-stone-200"
+                        />
+                      ) : (
+                        <span className="text-xs text-stone-400">無圖片</span>
+                      )}
+                    </td>
+                  )}
                   {activeTab === "orders" && (
                     <>
                       <td className="py-3 px-4 text-sm text-stone-500">
@@ -2454,6 +2548,21 @@ export default function WebsiteAdmin({
                           : activeTab === "pricing_rules"
                             ? (item.rule_type === 'volume' ? '數量階梯報價' : '組合總價報價')
                             : item.slug}
+                    </td>
+                  )}
+                  {activeTab === "categories" && (
+                    <td className="py-3 px-4 text-sm">
+                      {!item.image_url ? (
+                        <span className="text-stone-400 text-xs">未設定</span>
+                      ) : item.show_image === 0 || item.show_image === false ? (
+                        <span className="text-stone-500 bg-stone-100 px-2.5 py-0.5 rounded-full text-xs font-medium">
+                          不顯示
+                        </span>
+                      ) : (
+                        <span className="text-emerald-600 bg-emerald-50 px-2.5 py-0.5 rounded-full text-xs font-medium">
+                          顯示中
+                        </span>
+                      )}
                     </td>
                   )}
                   {(activeTab === "products" || activeTab === "collections") && (

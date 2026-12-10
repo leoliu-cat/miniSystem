@@ -41,7 +41,10 @@ export async function setupWebsiteTables(db: any) {
     CREATE TABLE IF NOT EXISTS website_categories (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
-      slug TEXT UNIQUE NOT NULL
+      slug TEXT UNIQUE NOT NULL,
+      image_url TEXT,
+      image_alt TEXT,
+      show_image INTEGER DEFAULT 1
     );
     CREATE TABLE IF NOT EXISTS website_collections (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -178,6 +181,9 @@ export async function setupWebsiteTables(db: any) {
   try { await db.exec("ALTER TABLE website_products ADD COLUMN seo_description TEXT;"); } catch(e) {}
   try { await db.exec("ALTER TABLE website_products ADD COLUMN shipping_fee INTEGER DEFAULT 0;"); } catch(e) {}
   try { await db.exec("ALTER TABLE website_categories ADD COLUMN is_wedding_invitation INTEGER DEFAULT 0;"); } catch(e) {}
+  try { await db.exec("ALTER TABLE website_categories ADD COLUMN image_url TEXT;"); } catch(e) {}
+  try { await db.exec("ALTER TABLE website_categories ADD COLUMN image_alt TEXT;"); } catch(e) {}
+  try { await db.exec("ALTER TABLE website_categories ADD COLUMN show_image INTEGER DEFAULT 1;"); } catch(e) {}
   try { await db.exec("ALTER TABLE website_products ADD COLUMN is_wedding_invitation INTEGER DEFAULT 0;"); } catch(e) {}
   try { await db.exec("ALTER TABLE website_posts ADD COLUMN tags TEXT;"); } catch(e) {}
   try { await db.exec("ALTER TABLE website_posts ADD COLUMN seo_title TEXT;"); } catch(e) {}
@@ -356,7 +362,17 @@ export function mountWebsiteApi(app: express.Express, db: any, authenticateAdmin
   app.get("/api/categories", async (req, res) => {
     try {
       const categories = await db.prepare("SELECT * FROM website_categories").all();
-      res.json(categories);
+      res.json(categories.map((c: any) => {
+        const showImage = c.show_image === undefined || c.show_image === null
+          ? true
+          : (c.show_image === 1 || c.show_image === true);
+        return {
+          ...c,
+          show_image: showImage,
+          image_url: showImage ? (c.image_url || null) : null,
+          image_alt: showImage ? (c.image_alt || null) : null
+        };
+      }));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -1295,18 +1311,49 @@ export function mountWebsiteApi(app: express.Express, db: any, authenticateAdmin
     } catch (error: any) { res.status(500).json({ error: error.message }); }
   });
 
+  const sanitizeCategoryImageUrl = (rawUrl: unknown): string | null => {
+    if (typeof rawUrl !== "string") return null;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return null;
+    if (trimmed.startsWith("/uploads/") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+      return trimmed;
+    }
+    return null;
+  };
+
   // Categories
   app.get("/api/admin/website/categories", async (req, res) => {
     try {
       const categories = await db.prepare("SELECT * FROM website_categories ORDER BY id DESC").all();
-      res.json(categories);
+      res.json(categories.map((c: any) => ({
+        ...c,
+        image_url: c.image_url || "",
+        image_alt: c.image_alt || "",
+        show_image: c.show_image === undefined || c.show_image === null ? 1 : (c.show_image ? 1 : 0)
+      })));
     } catch (error: any) { res.status(500).json({ error: error.message }); }
   });
   app.post("/api/admin/website/categories", authenticateAdmin, async (req, res) => {
     try {
-      const { name, slug } = req.body;
-      const result = await db.prepare("INSERT INTO website_categories (name, slug) VALUES (?, ?)").run(name, slug);
-      res.json({ id: result.lastInsertRowid, name, slug });
+      const nameStr = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+      const slugStr = typeof req.body?.slug === "string" ? req.body.slug.trim() : "";
+      if (!nameStr || !slugStr) {
+        return res.status(400).json({ error: "分類名稱與網址路徑 (Slug) 為必填欄位" });
+      }
+      const rawImageUrl = req.body?.image_url;
+      const imageUrl = sanitizeCategoryImageUrl(rawImageUrl);
+      if (typeof rawImageUrl === "string" && rawImageUrl.trim() && !imageUrl) {
+        return res.status(400).json({ error: "圖片網址格式不支援" });
+      }
+      const imageAlt = typeof req.body?.image_alt === "string" && req.body.image_alt.trim() ? req.body.image_alt.trim() : null;
+      const showImage = req.body?.show_image === undefined || req.body?.show_image === null
+        ? 1
+        : (req.body.show_image === true || req.body.show_image === 1 || req.body.show_image === "1" ? 1 : 0);
+
+      const result = await db.prepare(
+        "INSERT INTO website_categories (name, slug, image_url, image_alt, show_image) VALUES (?, ?, ?, ?, ?)"
+      ).run(nameStr, slugStr, imageUrl, imageAlt, showImage);
+      res.json({ id: result.lastInsertRowid, name: nameStr, slug: slugStr, image_url: imageUrl, image_alt: imageAlt, show_image: showImage });
     } catch (error: any) {
       if (error.message.includes('unique') || error.message.includes('UNIQUE')) {
         return res.status(400).json({ error: '該網址路徑 (Slug) 已經存在，請更換另一個' });
@@ -1316,8 +1363,24 @@ export function mountWebsiteApi(app: express.Express, db: any, authenticateAdmin
   });
   app.put("/api/admin/website/categories/:id", authenticateAdmin, async (req, res) => {
     try {
-      const { name, slug } = req.body;
-      await db.prepare("UPDATE website_categories SET name = ?, slug = ? WHERE id = ?").run(name, slug, req.params.id);
+      const nameStr = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+      const slugStr = typeof req.body?.slug === "string" ? req.body.slug.trim() : "";
+      if (!nameStr || !slugStr) {
+        return res.status(400).json({ error: "分類名稱與網址路徑 (Slug) 為必填欄位" });
+      }
+      const rawImageUrl = req.body?.image_url;
+      const imageUrl = sanitizeCategoryImageUrl(rawImageUrl);
+      if (typeof rawImageUrl === "string" && rawImageUrl.trim() && !imageUrl) {
+        return res.status(400).json({ error: "圖片網址格式不支援" });
+      }
+      const imageAlt = typeof req.body?.image_alt === "string" && req.body.image_alt.trim() ? req.body.image_alt.trim() : null;
+      const showImage = req.body?.show_image === undefined || req.body?.show_image === null
+        ? 1
+        : (req.body.show_image === true || req.body.show_image === 1 || req.body.show_image === "1" ? 1 : 0);
+
+      await db.prepare(
+        "UPDATE website_categories SET name = ?, slug = ?, image_url = ?, image_alt = ?, show_image = ? WHERE id = ?"
+      ).run(nameStr, slugStr, imageUrl, imageAlt, showImage, req.params.id);
       res.json({ success: true });
     } catch (error: any) {
       if (error.message.includes('unique') || error.message.includes('UNIQUE')) {
