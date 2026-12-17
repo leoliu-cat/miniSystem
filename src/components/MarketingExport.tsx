@@ -92,6 +92,9 @@ export default function MarketingExport({ submissions, availableTags }: Marketin
         '婚宴日期': sub.wedding_date || '',
         '標籤': tags.join(', '),
         '聯絡來源': sub.contact_source || '',
+        '最初認識管道': sub.discovery_source
+          ? (sub.discovery_source_other ? `${sub.discovery_source} (${sub.discovery_source_other})` : sub.discovery_source)
+          : '',
         '社群帳號': sub.social_id || '',
         '金額': sub.amount || 0,
       };

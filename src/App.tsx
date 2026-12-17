@@ -228,6 +228,15 @@ export type DesignerData = {
   role?: string;
 };
 
+export const DISCOVERY_SOURCE_OPTIONS = [
+  "A. google 搜尋關鍵字(喜帖、婚禮小物)",
+  "B. FB",
+  "C. IG",
+  "D. Threads",
+  "E. 親友介紹",
+  "F. 其他"
+] as const;
+
 export type WeddingData = {
   id?: number;
   order_type?: string;
@@ -268,6 +277,8 @@ export type WeddingData = {
   email?: string;
   mobile_carrier?: string;
   tax_id?: string;
+  discovery_source?: string;
+  discovery_source_other?: string;
   schedule_unconfirmed?: boolean;
   wax_seal_style?: string;
   wax_seal_color?: string;
@@ -830,6 +841,8 @@ export default function App() {
     email: "",
     mobile_carrier: "",
     tax_id: "",
+    discovery_source: "",
+    discovery_source_other: "",
     schedule_unconfirmed: false,
     wax_seal_style: "",
     wax_seal_color: "",
@@ -921,6 +934,8 @@ export default function App() {
           ...data,
           mobile_carrier: data.mobile_carrier || "",
           tax_id: data.tax_id || "",
+          discovery_source: data.discovery_source || "",
+          discovery_source_other: data.discovery_source_other || "",
           wedding_day_of_week: data.wedding_day_of_week || "",
           schedule_custom_1_label: data.schedule_custom_1_label || "",
           schedule_custom_1_time: data.schedule_custom_1_time || "",
@@ -1013,6 +1028,8 @@ export default function App() {
       envelope_address_en: isNoFoil ? "" : (formData.envelope_address_en || ""),
       envelope_address_zh: isNoFoil ? "" : (formData.envelope_address_zh || ""),
       envelope_sender_address: syncedSenderAddress,
+      discovery_source: formData.discovery_source || "",
+      discovery_source_other: formData.discovery_source === "F. 其他" ? (formData.discovery_source_other || "") : "",
     };
 
     try {
@@ -2272,6 +2289,50 @@ export default function App() {
 
               {/* 寄件資訊 removed as it's now in 訂購資訊 */}
 
+              {/* 認識管道問卷調查 */}
+              <section className="bg-stone-50 p-5 rounded-xl border border-stone-200">
+                <h2 className="text-base font-medium text-stone-800 mb-3 flex items-center gap-2">
+                  <span>您最初在哪裡認識MiniStylecards ?</span>
+                  <span className="text-rose-500 text-sm">*</span>
+                </h2>
+                <div className="space-y-2.5">
+                  {DISCOVERY_SOURCE_OPTIONS.map((option) => (
+                    <label key={option} className="flex items-start gap-3 cursor-pointer p-2 rounded-lg hover:bg-white transition-colors">
+                      <input
+                        type="radio"
+                        name="discovery_source"
+                        value={option}
+                        required
+                        checked={formData.discovery_source === option}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            discovery_source: val,
+                            discovery_source_other: val === "F. 其他" ? prev.discovery_source_other : ""
+                          }));
+                        }}
+                        className="mt-0.5 w-4 h-4 text-rose-500 border-stone-300 focus:ring-rose-500 shrink-0"
+                      />
+                      <span className="text-sm text-stone-700">{option}</span>
+                    </label>
+                  ))}
+                </div>
+                {formData.discovery_source === "F. 其他" && (
+                  <div className="mt-3 pl-7">
+                    <input
+                      type="text"
+                      name="discovery_source_other"
+                      value={formData.discovery_source_other || ""}
+                      onChange={handleInputChange}
+                      maxLength={200}
+                      placeholder="歡迎簡單說明您從哪裡認識我們（選填）"
+                      className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-sm focus:ring-2 focus:ring-rose-500 focus:border-rose-500 outline-none transition-all"
+                    />
+                  </div>
+                )}
+              </section>
+
               <button type="submit" className="w-full bg-rose-500 hover:bg-rose-600 text-white font-medium py-3 px-4 rounded-xl transition-colors flex items-center justify-center gap-2">
                 <Send className="w-5 h-5" />
                 送出資料
@@ -2514,7 +2575,7 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
                         <div className="bg-white p-4 rounded-xl shadow-sm border border-stone-100">
                           <p className="text-sm font-medium text-stone-800 mb-3">地區分佈</p>
                           <div className="space-y-2">
@@ -2534,7 +2595,7 @@ export default function App() {
                                   <div key={city} className="flex items-center justify-between text-sm">
                                     <span className="text-stone-600">{city}</span>
                                     <div className="flex items-center gap-2">
-                                      <div className="w-32 h-2 bg-stone-100 rounded-full overflow-hidden">
+                                      <div className="w-24 h-2 bg-stone-100 rounded-full overflow-hidden">
                                         <div className="h-full bg-rose-400 rounded-full" style={{ width: `${(count / statsSubmissions.length) * 100}%` }} />
                                       </div>
                                       <span className="text-stone-500 w-8 text-right">{count}</span>
@@ -2561,7 +2622,7 @@ export default function App() {
                                   <div key={source} className="flex items-center justify-between text-sm">
                                     <span className="text-stone-600">{source}</span>
                                     <div className="flex items-center gap-2">
-                                      <div className="w-32 h-2 bg-stone-100 rounded-full overflow-hidden">
+                                      <div className="w-24 h-2 bg-stone-100 rounded-full overflow-hidden">
                                         <div className="h-full bg-blue-400 rounded-full" style={{ width: `${(count / statsSubmissions.length) * 100}%` }} />
                                       </div>
                                       <span className="text-stone-500 w-8 text-right">{count}</span>
@@ -2574,6 +2635,55 @@ export default function App() {
                               <div className="text-sm text-stone-400 text-center py-4">無符合的來源資料</div>
                             )}
                           </div>
+                        </div>
+                        <div className="bg-white p-4 rounded-xl shadow-sm border border-stone-100">
+                          {(() => {
+                            const surveyed = statsSubmissions.filter(s => Boolean(s.discovery_source));
+                            const otherNotes = surveyed
+                              .filter(s => s.discovery_source === "F. 其他" && s.discovery_source_other)
+                              .map(s => s.discovery_source_other as string);
+                            return (
+                              <>
+                                <div className="flex items-center justify-between mb-3">
+                                  <p className="text-sm font-medium text-stone-800">認識 MiniStylecards 管道統計</p>
+                                  <span className="text-xs text-stone-400">已填寫 {surveyed.length} 筆</span>
+                                </div>
+                                {surveyed.length === 0 ? (
+                                  <div className="text-sm text-stone-400 text-center py-4">尚無問卷回覆</div>
+                                ) : (
+                                  <div className="space-y-2.5">
+                                    {DISCOVERY_SOURCE_OPTIONS.map(option => {
+                                      const count = surveyed.filter(s => s.discovery_source === option).length;
+                                      const pct = Math.round((count / surveyed.length) * 100);
+                                      return (
+                                        <div key={option} className="space-y-1">
+                                          <div className="flex items-center justify-between text-xs">
+                                            <span className="text-stone-600 truncate pr-2" title={option}>{option}</span>
+                                            <span className="text-stone-500 shrink-0 tabular-nums">{count} 筆 ({pct}%)</span>
+                                          </div>
+                                          <div className="w-full h-2 bg-stone-100 rounded-full overflow-hidden">
+                                            <div className="h-full bg-teal-500 rounded-full transition-all" style={{ width: `${pct}%` }} />
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                    {otherNotes.length > 0 && (
+                                      <div className="pt-2 mt-2 border-t border-stone-100">
+                                        <p className="text-xs text-stone-500 mb-1.5">其他補充說明：</p>
+                                        <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                                          {otherNotes.map((note, i) => (
+                                            <span key={i} className="px-2 py-0.5 bg-stone-100 text-stone-600 rounded text-xs">
+                                              {note}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
                     </>
@@ -2847,6 +2957,13 @@ export default function App() {
                                             {sub.mobile_carrier && <p><span className="text-stone-400">手機載具：</span>{sub.mobile_carrier}</p>}
                                             {sub.tax_id && <p><span className="text-stone-400">統編：</span>{sub.tax_id}</p>}
                                             <p><span className="text-stone-400">地址：</span>{sub.receiver_address || "未提供"}</p>
+                                            {sub.discovery_source && (
+                                              <p>
+                                                <span className="text-stone-400">最初認識管道：</span>
+                                                {sub.discovery_source}
+                                                {sub.discovery_source_other ? ` (${sub.discovery_source_other})` : ""}
+                                              </p>
+                                            )}
                                           </div>
                                         </div>
                                         <div>

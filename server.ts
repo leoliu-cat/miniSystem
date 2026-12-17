@@ -320,6 +320,8 @@ async function startServer() {
       email TEXT,
       mobile_carrier TEXT,
       tax_id TEXT,
+      discovery_source TEXT,
+      discovery_source_other TEXT,
       schedule_unconfirmed INTEGER,
       wax_seal_style TEXT,
       wax_seal_color TEXT,
@@ -542,7 +544,9 @@ async function startServer() {
       { name: 'schedule_custom_2_time', type: 'TEXT' },
       { name: 'envelope_foil_extra_side', type: 'INTEGER DEFAULT 0' },
       { name: 'envelope_address_en', type: 'TEXT' },
-      { name: 'envelope_address_zh', type: 'TEXT' }
+      { name: 'envelope_address_zh', type: 'TEXT' },
+      { name: 'discovery_source', type: 'TEXT' },
+      { name: 'discovery_source_other', type: 'TEXT' }
     ];
 
     for (const col of newColumns) {
@@ -1258,8 +1262,26 @@ async function startServer() {
         receiver_name, receiver_phone, receiver_address,
         email, mobile_carrier, tax_id, schedule_unconfirmed,
         invitation_quantity, envelope_color, envelope_foil_position, envelope_foil_extra_side, envelope_logo,
-        wax_seal_style, wax_seal_color
+        wax_seal_style, wax_seal_color,
+        discovery_source, discovery_source_other
       } = req.body;
+
+      const allowedDiscoverySources = new Set([
+        "A. google 搜尋關鍵字(喜帖、婚禮小物)",
+        "B. FB",
+        "C. IG",
+        "D. Threads",
+        "E. 親友介紹",
+        "F. 其他"
+      ]);
+      const cleanDiscoverySource = typeof discovery_source === "string" ? discovery_source.trim() : "";
+      if (cleanDiscoverySource && !allowedDiscoverySources.has(cleanDiscoverySource)) {
+        return res.status(400).json({ error: "無效的問卷選項" });
+      }
+      const cleanDiscoverySourceOther =
+        cleanDiscoverySource === "F. 其他" && typeof discovery_source_other === "string"
+          ? discovery_source_other.trim().slice(0, 200)
+          : "";
 
       const stmt = db.prepare(`
         UPDATE weddings SET
@@ -1274,6 +1296,7 @@ async function startServer() {
           email = ?, mobile_carrier = ?, tax_id = ?, schedule_unconfirmed = ?,
           invitation_quantity = ?, envelope_color = ?, envelope_foil_position = ?, envelope_foil_extra_side = ?, envelope_logo = ?,
           wax_seal_style = ?, wax_seal_color = ?,
+          discovery_source = ?, discovery_source_other = ?,
           status = '新進訂單'
         WHERE order_code = ?
       `);
@@ -1290,6 +1313,7 @@ async function startServer() {
         email, mobile_carrier || "", tax_id || "", schedule_unconfirmed ? 1 : 0,
         invitation_quantity, envelope_color, envelope_foil_position, envelope_foil_extra_side ? 1 : 0, envelope_logo || "",
         wax_seal_style, wax_seal_color,
+        cleanDiscoverySource, cleanDiscoverySourceOther,
         orderCode
       );
 
@@ -1324,7 +1348,8 @@ async function startServer() {
         'envelope_foil_position', 'envelope_foil_extra_side',
         'envelope_logo', 'designer_id', 'status', 'tracking_number', 'payment_date',
         'amount', 'design_deadline', 'delivery_date', 'processing_options',
-        'bank_last_5', 'tax', 'invoice_number', 'tags', 'notes', 'shipped_date'
+        'bank_last_5', 'tax', 'invoice_number', 'tags', 'notes', 'shipped_date',
+        'discovery_source', 'discovery_source_other'
       ];
 
       const updateFields: string[] = [];
@@ -2090,7 +2115,7 @@ async function startServer() {
           w.receiver_name, w.receiver_phone, w.receiver_address,
           w.designer_id, w.unsubscribed as marketing_email_optout, w.template_id,
           w.bank_last_5, w.tax, w.invoice_number, w.order_type, w.notes, w.invitation_quantity,
-          w.is_printed,
+          w.is_printed, w.discovery_source, w.discovery_source_other,
           t.name as template_name,
           t.nas_url as template_nas_url,
           t.nas_smb as template_nas_smb,
@@ -2231,6 +2256,7 @@ async function startServer() {
         `Email：${wedding.email || '-'}`,
         `手機載具：${wedding.mobile_carrier || '-'}`,
         `統一編號：${wedding.tax_id || '-'}`,
+        `最初認識 MiniStylecards 管道：${wedding.discovery_source ? (wedding.discovery_source_other ? `${wedding.discovery_source} (${wedding.discovery_source_other})` : wedding.discovery_source) : '-'}`,
         '',
         `封蠟款式：${wedding.wax_seal_style || '-'}`,
         `封蠟顏色：${wedding.wax_seal_color || '-'}`,

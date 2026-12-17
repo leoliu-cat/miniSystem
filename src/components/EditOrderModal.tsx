@@ -195,6 +195,38 @@ export function EditOrderModal({ order, onClose, onSave, templates, designers }:
                   <label className="block text-xs font-medium text-stone-500 mb-1">統編</label>
                   <input type="text" name="tax_id" value={formData.tax_id || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" placeholder="12345678" />
                 </div>
+                <div className="md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-stone-100">
+                  <div>
+                    <label className="block text-xs font-medium text-stone-500 mb-1">最初認識 MiniStylecards 管道 (問卷調查)</label>
+                    <select
+                      name="discovery_source"
+                      value={formData.discovery_source || ''}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setFormData((prev: any) => ({
+                          ...prev,
+                          discovery_source: val,
+                          discovery_source_other: val === 'F. 其他' ? (prev.discovery_source_other || '') : ''
+                        }));
+                      }}
+                      className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm bg-white"
+                    >
+                      <option value="">尚未填寫</option>
+                      <option value="A. google 搜尋關鍵字(喜帖、婚禮小物)">A. google 搜尋關鍵字(喜帖、婚禮小物)</option>
+                      <option value="B. FB">B. FB</option>
+                      <option value="C. IG">C. IG</option>
+                      <option value="D. Threads">D. Threads</option>
+                      <option value="E. 親友介紹">E. 親友介紹</option>
+                      <option value="F. 其他">F. 其他</option>
+                    </select>
+                  </div>
+                  {formData.discovery_source === 'F. 其他' && (
+                    <div>
+                      <label className="block text-xs font-medium text-stone-500 mb-1">其他管道說明</label>
+                      <input type="text" name="discovery_source_other" value={formData.discovery_source_other || ''} onChange={handleChange} className="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm" placeholder="補充說明" />
+                    </div>
+                  )}
+                </div>
               </div>
 
               <h4 className="text-sm font-bold text-stone-700 mb-2 border-b pb-1">其他選項</h4>
